@@ -4,6 +4,21 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версионирование — по [Semantic Versioning](https://semver.org/lang/ru/) (`MAJOR.MINOR.PATCH`). Проект вырос из шаблона [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite).
 
+## [1.1.0] - 2026-12-22
+
+Шапка с названием и версией, страницы «О программе» и истории версий.
+
+### Добавлено
+
+- **Шапка сайта**: название **Rtsp-lab** стало ссылкой на главную (пункт меню Main убран), сразу после него в теге `<sup>` показывается текущая версия из `package.json`; клик по версии открывает страницу всех версий.
+- **Versions (`/versions`)**: страница истории версий в стиле Exemplarium — текущая версия, автор, дата и лента релизов из `CHANGELOG.md` с секциями и списками изменений, бейдж «текущая».
+- **About (`/about`)**: новый пункт меню и страница с кратким описанием программы на английском языке.
+- **Автогенерация данных о версиях**: скрипт `scripts/sync-version.mjs` собирает `src/generated/app-version.ts` из `package.json` и `CHANGELOG.md` и запускается перед `dev` и `build` (вручную — `pnpm sync-version`).
+
+### Изменено
+
+- Главная страница теперь открывается по клику на название **Rtsp-lab** в шапке; меню: Editor | Config | About | Options.
+
 ## [1.0.0] - 2026-12-22
 
 Первый публичный релиз.
@@ -34,4 +49,5 @@
 - **Интерфейс** — тёмная тема, верхнее меню по центру (Main | Editor | Config | Options), PWA, favicon в виде ▶︎.
 - **Качество кода** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.1.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.0.0

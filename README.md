@@ -2,7 +2,16 @@
 
 Стартер на базе [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) с просмотром RTSP-потоков в браузере.
 
-Сверху по центру на всех страницах — меню **Main | Editor | Config | Options** (layout `src/layouts/default.vue`). Роуты: `Main` — `/` (слайдер потоков), `Editor` — `/editor` (редактор потоков и просмотр RTSP), `Config` — `/config` (JSON-хранилище), `Options` — `/options` (заглушка).
+Сверху по центру на всех страницах — шапка (layout `src/layouts/default.vue`): название **Rtsp-lab** (ссылка на главную `/`, она же пункт меню Main) с текущей версией в теге `<sup>` (версия берётся из `package.json`; клик по ней открывает страницу версий), далее меню **Editor | Config | About | Options**.
+
+Роуты: `Main` — `/` (слайдер потоков), `Editor` — `/editor` (редактор потоков и просмотр RTSP), `Config` — `/config` (JSON-хранилище), `About` — `/about` (краткое описание программы на английском), `Options` — `/options` (заглушка), `Versions` — `/versions` (история версий из `CHANGELOG.md`, не в меню — открывается по клику на версию в шапке).
+
+## Версии (`/versions`, `/about`)
+
+- `CHANGELOG.md` ведётся по Keep a Changelog; версия проекта — SemVer в `package.json` (`1.0.0` → `1.1.0` → …), релизам соответствуют теги `vX.Y.Z` и GitHub Releases.
+- `scripts/sync-version.mjs` читает `package.json` и `CHANGELOG.md` и генерирует `src/generated/app-version.ts` (`APP_VERSION`, `CHANGELOG`); запускается перед `pnpm dev` и `pnpm build`, вручную — `pnpm sync-version`. Если в `CHANGELOG.md` нет раздела для текущей версии из `package.json`, скрипт завершается с ошибкой.
+- Страница `/versions` показывает текущую версию, автора, дату и ленту релизов с секциями и списками изменений (бейдж «текущая» у активной версии).
+- Страница `/about` — краткий рассказ о программе на английском языке.
 
 ## Main (`src/pages/index.vue`)
 
@@ -121,6 +130,7 @@ pnpm dev          # dev-сервер на http://localhost:3333 (релей /api
 pnpm build        # production-сборка в dist/
 pnpm preview      # предпросмотр dist/ (релей тоже встроен)
 pnpm start        # standalone: dist/ + релей на http://127.0.0.1:3000
+pnpm sync-version # пересобрать src/generated/app-version.ts из package.json и CHANGELOG.md
 pnpm typecheck    # проверка типов
 pnpm lint         # ESLint
 pnpm test         # Vitest
@@ -145,6 +155,8 @@ pnpm test         # Vitest
 server/
   relay.mjs         релей RTSP → HLS (middleware + API)
   index.mjs         standalone-сервер: dist/ + релей
+scripts/
+  sync-version.mjs  генерация src/generated/app-version.ts из package.json и CHANGELOG.md
 locales/            переводы (en, ru) — подхватываются автоматически
 public/             статика (favicon, иконки PWA, шрифты)
 src/
@@ -152,10 +164,12 @@ src/
   main.ts           точка входа (ViteSSG + установка модулей)
   components/       компоненты, автоимпортируются
   composables/      композаблы, автоимпортируются (dark.ts — тёмная тема, useStreamPlayer.ts — воспроизведение потока)
-  layouts/          default.vue (верхнее меню + RouterView) и 404.vue
+  generated/        app-version.ts — автогенерируемые APP_VERSION и CHANGELOG (не редактировать вручную)
+  layouts/          default.vue (шапка: Rtsp-lab + версия, меню, RouterView) и 404.vue
   modules/          модули приложения (i18n, pinia, nprogress, pwa)
   pages/            файловый роутинг: index.vue (Main, /), editor.vue (Editor, /editor),
-                    config.vue (Config, /config), options.vue (Options, /options), [...all].vue — 404
+                    config.vue (Config, /config), about.vue (About, /about), options.vue (Options, /options),
+                    versions.vue (Versions, /versions), [...all].vue — 404
   stores/           Pinia-сторы, автоимпортируются (storage.ts — хранилище потоков в localStorage)
   styles/           глобальные стили
 ```
