@@ -10,8 +10,8 @@ import { killAllStreamsSync, relayMiddleware, stopAllStreams } from './relay.mjs
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST_DIR = path.resolve(__dirname, '..', 'dist')
-const HOST = process.env.HOST || '127.0.0.1'
-const PORT = Number(process.env.PORT) || 3000
+const HOST = process.env.HOST || process.env.APP_HOST || '127.0.0.1'
+const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

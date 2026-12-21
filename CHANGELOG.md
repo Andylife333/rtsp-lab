@@ -4,6 +4,22 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.2.0] - 2026-12-22
+
+Environment files for development and production with configurable ports.
+
+### Added
+
+- **`.env.development`** (local development): `APP_HOST=0.0.0.0`, `APP_PORT=3000` for Docker/standalone, `DEV_PORT=3333` for the Vite dev server.
+- **`.env.production`** (production, server 2 — `192.168.0.140`): `APP_HOST=0.0.0.0`, `APP_PORT=3010`.
+- `docker-compose.yml` publishes `${APP_PORT:-3000}:3000`, so `docker compose --env-file .env.production up -d --build` exposes the app on port 3010, and `--env-file .env.development` uses port 3000.
+- `vite.config.ts` reads `DEV_PORT` from the env files (`loadEnv`); `pnpm dev` no longer hardcodes `--port 3333`.
+- The standalone server (`pnpm start`) loads `.env.production` and accepts `APP_HOST` / `APP_PORT` (falling back to `HOST` / `PORT`).
+
+### Changed
+
+- `docker compose` commands in `README.md` now use `--env-file`; documented the env files and ports.
+
 ## [1.1.1] - 2026-12-22
 
 Full English localization of the project.
@@ -59,6 +75,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.2.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.0
 [1.1.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.0.0

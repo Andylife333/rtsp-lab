@@ -12,9 +12,32 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.1.1'
+export const APP_VERSION = '1.2.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.2.0',
+    date: '2026-12-22',
+    summary: 'Environment files for development and production with configurable ports.',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '.env.development (local development): APP_HOST=0.0.0.0, APP_PORT=3000 for Docker/standalone, DEV_PORT=3333 for the Vite dev server.',
+          '.env.production (production, server 2 — 192.168.0.140): APP_HOST=0.0.0.0, APP_PORT=3010.',
+          'docker-compose.yml publishes ${APP_PORT:-3000}:3000, so docker compose --env-file .env.production up -d --build exposes the app on port 3010, and --env-file .env.development uses port 3000.',
+          'vite.config.ts reads DEV_PORT from the env files (loadEnv); pnpm dev no longer hardcodes --port 3333.',
+          'The standalone server (pnpm start) loads .env.production and accepts APP_HOST / APP_PORT (falling back to HOST / PORT).',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'docker compose commands in README.md now use --env-file; documented the env files and ports.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.1.1',
     date: '2026-12-22',

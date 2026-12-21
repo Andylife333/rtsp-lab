@@ -110,15 +110,26 @@ Relay code: `server/relay.mjs` (shared handler for `/api/*` and `/hls/*`), `serv
 
 The image is self-contained: it includes Node 24, the built frontend (`dist/`), the relay and **ffmpeg** — nothing extra needs to be installed on the host. The Dockerfile is multi-stage: build on `node:24-alpine`, runtime on `node:24-alpine` + the `ffmpeg` package.
 
+Ports live in two env files at the project root:
+
+- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server) and `DEV_PORT=3333` (Vite dev server);
+- `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0` (prepared for server 2, `192.168.0.140`).
+
 ```bash
-docker compose up -d --build   # build the image and start → http://localhost:3000
-docker compose logs -f app     # logs
-docker compose down            # stop and remove the container
+# local / development → http://localhost:3000
+docker compose --env-file .env.development up -d --build
+
+# production → http://localhost:3010 (or http://192.168.0.140:3010 on server 2)
+docker compose --env-file .env.production up -d --build
+
+docker compose --env-file .env.development logs -f app   # logs
+docker compose --env-file .env.development down          # stop and remove the container
 ```
 
-- The port is published as `3000:3000` (change it in `docker-compose.yml`); relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, etc.) are set there in `environment`.
+- The host port is published as `${APP_PORT:-3000}:3000`; change `APP_PORT` in the chosen env file or override it for a single run: `APP_PORT=3020 docker compose --env-file .env.production up -d --build`. Without `--env-file`, Docker Compose looks for `.env` (not present) and falls back to port 3000.
+- Relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, etc.) are set in `docker-compose.yml` under `environment`.
 - Cameras on the local network are addressed by their IP (`rtsp://192.168.1.64:554/...`). An RTSP source running on the host itself is available from the container as `rtsp://host.docker.internal:8554/...` (mapped via `extra_hosts`).
-- Inside the container the server listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the port is available at `http://localhost:3000`.
+- Inside the container the server always listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the app is available on `APP_PORT` from the env file.
 
 ## Running locally without Docker
 
@@ -126,10 +137,10 @@ Requires Node.js 22.22.2+ / 24.15+ and `ffmpeg` with `ffprobe` in `PATH` (paths 
 
 ```bash
 pnpm install      # install dependencies
-pnpm dev          # dev server at http://localhost:3333 (relay /api and /hls built in)
+pnpm dev          # dev server at http://localhost:3333 (DEV_PORT in .env.development; relay /api and /hls built in)
 pnpm build        # production build to dist/
 pnpm preview      # preview dist/ (relay also built in)
-pnpm start        # standalone: dist/ + relay at http://127.0.0.1:3000
+pnpm start        # standalone: dist/ + relay using .env.production → http://localhost:3010
 pnpm sync-version # regenerate src/generated/app-version.ts from package.json and CHANGELOG.md
 pnpm typecheck    # type check
 pnpm lint         # ESLint
@@ -147,11 +158,13 @@ pnpm test         # Vitest
 | `GET`    | `/api/health`                                   | `{ ok: true, streams: N }`                                                                                                                                               |
 | `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                |
 
-Environment variables: `PORT` (default `3000`), `HOST` (`127.0.0.1`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`).
+Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`).
 
 ## Project structure
 
 ```
+.env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333
+.env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010
 server/
   relay.mjs         RTSP → HLS relay (middleware + API)
   index.mjs         standalone server: dist/ + relay

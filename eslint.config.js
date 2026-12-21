@@ -5,6 +5,7 @@ export default antfu({
   unocss: true,
   formatters: true,
   pnpm: true,
+  ignores: ['src/generated/**'],
 }, {
   files: ['server/**/*.mjs', 'scripts/**/*.mjs'],
   rules: {
