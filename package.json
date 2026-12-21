@@ -1,0 +1,89 @@
+{
+  "name": "rtsp-lab",
+  "version": "1.0.0",
+  "description": "Web UI for viewing and editing RTSP streams: Vue 3 + Vite, Node.js + ffmpeg RTSP→HLS relay, Docker",
+  "license": "MIT",
+  "author": "Andrew Kotov <kotov.andrew@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Andylife333/rtsp-lab.git"
+  },
+  "homepage": "https://github.com/Andylife333/rtsp-lab#readme",
+  "bugs": {
+    "url": "https://github.com/Andylife333/rtsp-lab/issues"
+  },
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "vite-ssg build",
+    "dev": "vite --port 3333 --open",
+    "lint": "eslint .",
+    "preview": "vite preview",
+    "sizecheck": "npx vite-bundle-visualizer",
+    "start": "node server/index.mjs",
+    "test": "vitest",
+    "test:unit": "vitest",
+    "typecheck": "vue-tsc --noEmit",
+    "up": "taze major -I"
+  },
+  "dependencies": {
+    "@unhead/vue": "catalog:frontend",
+    "@unocss/reset": "catalog:frontend",
+    "@vue/devtools-api": "catalog:frontend",
+    "@vueuse/core": "catalog:frontend",
+    "hls.js": "catalog:frontend",
+    "nprogress": "catalog:frontend",
+    "pinia": "catalog:frontend",
+    "vue": "catalog:frontend",
+    "vue-i18n": "catalog:frontend",
+    "vue-router": "catalog:frontend"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "catalog:dev",
+    "@iconify-json/carbon": "catalog:dev",
+    "@intlify/unplugin-vue-i18n": "catalog:build",
+    "@shikijs/markdown-exit": "catalog:build",
+    "@types/markdown-it-link-attributes": "catalog:types",
+    "@types/nprogress": "catalog:types",
+    "@unocss/eslint-config": "catalog:build",
+    "@vitejs/plugin-vue": "catalog:build",
+    "@vue-macros/volar": "catalog:dev",
+    "@vue/test-utils": "catalog:dev",
+    "beasties": "catalog:build",
+    "eslint": "catalog:dev",
+    "eslint-plugin-format": "catalog:dev",
+    "jsdom": "catalog:dev",
+    "markdown-it-link-attributes": "catalog:build",
+    "rollup": "catalog:build",
+    "shiki": "catalog:build",
+    "taze": "catalog:dev",
+    "typescript": "catalog:dev",
+    "unocss": "catalog:build",
+    "unplugin-auto-import": "catalog:build",
+    "unplugin-vue-components": "catalog:build",
+    "unplugin-vue-markdown": "catalog:build",
+    "vite": "catalog:build",
+    "vite-bundle-visualizer": "catalog:build",
+    "vite-plugin-inspect": "catalog:build",
+    "vite-plugin-pwa": "catalog:build",
+    "vite-plugin-vue-devtools": "catalog:build",
+    "vite-plugin-vue-layouts": "catalog:build",
+    "vite-ssg": "catalog:build",
+    "vite-ssg-sitemap": "catalog:build",
+    "vitest": "catalog:dev",
+    "vue-macros": "catalog:build",
+    "vue-tsc": "catalog:dev",
+    "workbox-build": "catalog:build",
+    "workbox-window": "catalog:build"
+  },
+  "resolutions": {
+    "@typescript-eslint/typescript-estree": "catalog:dev",
+    "unplugin": "catalog:build",
+    "vite": "catalog:build",
+    "vite-plugin-inspect": "catalog:build"
+  }
+}

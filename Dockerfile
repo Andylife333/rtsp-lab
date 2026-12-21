@@ -1,0 +1,37 @@
+# ── Stage 1: сборка фронтенда ───────────────────────────────────────────
+FROM node:24-alpine AS build-stage
+
+WORKDIR /app
+
+RUN npm install -g pnpm@12.29.0
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+
+COPY . .
+RUN pnpm build
+
+# ── Stage 2: runtime — Node + ffmpeg + собранный dist ───────────────────
+FROM node:24-alpine AS production-stage
+
+# ffmpeg нужен релею: ffprobe для разбора параметров потока и ffmpeg для RTSP → HLS
+RUN apk add --no-cache ffmpeg
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000
+
+WORKDIR /app
+
+COPY --from=build-stage /app/dist ./dist
+COPY package.json ./
+COPY server ./server
+
+USER node
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+CMD ["node", "server/index.mjs"]

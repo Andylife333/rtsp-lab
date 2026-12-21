@@ -1,0 +1,21 @@
+name: rtsp-lab
+
+services:
+  app:
+    build: .
+    image: rtsp-lab:latest
+    container_name: rtsp-lab
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      # RTSP_TRANSPORT: tcp
+      # STREAM_START_TIMEOUT_MS: 30000
+      # STREAM_PROBE_TIMEOUT_MS: 15000
+      # STREAM_IDLE_TIMEOUT_MS: 60000
+      # MAX_STREAMS: 6
+    extra_hosts:
+      # RTSP-источники на самом хосте доступны из контейнера как rtsp://host.docker.internal:8554/...
+      - 'host.docker.internal:host-gateway'
