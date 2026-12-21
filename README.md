@@ -17,9 +17,10 @@ Routes: `Main` — `/` (stream slider), `Editor` — `/editor` (stream editor an
 
 The home page shows the streams from storage (as edited in Editor) as a **horizontal slider**:
 
-- slides are navigated with the `‹` / `›` arrows and dot indicators (wrapping around); the track moves with a smooth `translateX` animation;
+- slides are navigated with the `‹` / `›` arrows and dot indicators above the slide (wrapping around); the track moves with a smooth `translateX` animation;
 - each slide contains a video window and a caption: number, `source`, `quality` and an audio icon: 🔈 — audio on, 🔇 — off (`title`/`aria-label` "Audio: on/off");
-- if a stream has a saved `crop` (`{ x, y, w, h }` as fractions of the frame), the slider shows only that area: the container gets the aspect ratio of the area, and the video is scaled and shifted (client-side crop, the relay is not involved); without `crop` the whole frame is shown;
+- the video always has `width: 100%` of its box and keeps the stream's natural aspect ratio (`height: auto`); the slider height follows the active slide, so it changes when switching slides;
+- if a stream has a saved `crop` (`{ x, y, w, h }` as fractions of the frame), the slider shows only that area: the box gets the aspect ratio of the area, while an inner stage is scaled and shifted (the `<video>` inside it still stays 100% wide; client-side crop, the relay is not involved); without `crop` the whole frame is shown;
 - only the active slide plays automatically (with its `quality` and `audio`); when switching, the previous stream is stopped on the server and a new one is started; leaving the page stops the stream;
 - if a stream fails to start, an error is shown in the slide window; if storage is empty, there is a hint to add streams in Editor.
 

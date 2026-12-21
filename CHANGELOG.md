@@ -4,6 +4,16 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.2.1] - 2026-12-22
+
+Main slider layout fixes.
+
+### Fixed
+
+- The video in the Main slider is now always `width: 100%` of its container; in crop mode the scaling is done by an inner stage wrapper, so the `<video>` element itself stays 100% wide and no longer overflows its box.
+- The slider height now follows the active slide (slides are top-aligned with `min-w-0`, and only the active slide renders the video box), so the height changes when switching slides.
+- Slider controls (previous/next arrows and dot indicators) moved above the slide.
+
 ## [1.2.0] - 2026-12-22
 
 Environment files for development and production with configurable ports.
@@ -75,6 +85,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.2.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.1
 [1.2.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.0
 [1.1.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.0

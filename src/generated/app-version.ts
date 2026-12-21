@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.2.0'
+export const APP_VERSION = '1.2.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.2.1',
+    date: '2026-12-22',
+    summary: 'Main slider layout fixes.',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'The video in the Main slider is now always width: 100% of its container; in crop mode the scaling is done by an inner stage wrapper, so the <video> element itself stays 100% wide and no longer overflows its box.',
+          'The slider height now follows the active slide (slides are top-aligned with min-w-0, and only the active slide renders the video box), so the height changes when switching slides.',
+          'Slider controls (previous/next arrows and dot indicators) moved above the slide.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.2.0',
     date: '2026-12-22',

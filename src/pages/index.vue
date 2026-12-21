@@ -17,7 +17,8 @@ const playlistKey = computed(() =>
   streams.value.map(item => `${item.source.trim()}\u0000${item.quality}\u0000${item.audio}`).join('\u0001'),
 )
 
-// Cropping of the active slide: the container gets the aspect ratio of the area, the video is scaled and shifted
+// Cropping of the active slide: the box gets the aspect ratio of the area,
+// while an inner stage is scaled/shifted; the <video> itself always stays width: 100%
 const activeCropStyle = computed(() => {
   const crop = currentStream.value?.crop
   const info = stream.value
@@ -27,7 +28,7 @@ const activeCropStyle = computed(() => {
   const vh = info.video.height
   return {
     box: { aspectRatio: `${(crop.w * vw) / (crop.h * vh)}` },
-    video: {
+    stage: {
       width: `${100 / crop.w}%`,
       left: `${-(crop.x / crop.w) * 100}%`,
       top: `${-(crop.y / crop.h) * 100}%`,
@@ -84,56 +85,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="mx-auto max-w-2xl p-6">
     <template v-if="streams.length">
-      <div class="overflow-hidden border border-gray-200 rounded dark:border-gray-700">
-        <div
-          class="flex transition-transform duration-300 ease-out"
-          :style="{ transform: `translateX(-${current * 100}%)` }"
-        >
-          <div
-            v-for="(item, index) in streams"
-            :key="index"
-            class="w-full shrink-0"
-            :aria-hidden="index !== current"
-          >
-            <div class="relative w-full flex items-center justify-center overflow-hidden bg-black" :style="activeCropStyle?.box">
-              <template v-if="index === current">
-                <div v-if="loading" class="py-24 text-sm text-gray-200">
-                  Connecting to stream…
-                </div>
-                <div v-else-if="error" class="px-6 py-16 text-center text-sm text-red-400">
-                  {{ error }}
-                </div>
-                <video
-                  v-else-if="stream"
-                  :ref="setVideoEl"
-                  :class="activeCropStyle ? 'absolute max-w-none' : 'block h-auto w-full'"
-                  :style="activeCropStyle?.video"
-                  controls
-                  autoplay
-                  playsinline
-                />
-                <div v-else class="py-24 text-sm text-gray-300">
-                  Stream is not running
-                </div>
-              </template>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 p-3 text-sm">
-              <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
-              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
-              <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
-              <span
-                class="shrink-0 px-1 text-base leading-none"
-                role="img"
-                :aria-label="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
-                :title="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
-              >{{ item.audio === 'off' ? '🔇' : '🔈' }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="mt-3 flex items-center justify-center gap-3 text-sm">
+      <!-- Slider controls above the slide -->
+      <div class="mb-3 flex items-center justify-center gap-3 text-sm">
         <button
           type="button"
           class="h-7 w-7 flex cursor-pointer items-center justify-center rounded text-teal-600 disabled:cursor-default hover:bg-teal-600/15 dark:text-teal-400 disabled:opacity-40"
@@ -167,6 +120,70 @@ onBeforeUnmount(() => {
         >
           <span class="i-carbon-chevron-right block text-base" />
         </button>
+      </div>
+
+      <div class="overflow-hidden border border-gray-200 rounded dark:border-gray-700">
+        <div
+          class="flex items-start transition-transform duration-300 ease-out"
+          :style="{ transform: `translateX(-${current * 100}%)` }"
+        >
+          <div
+            v-for="(item, index) in streams"
+            :key="index"
+            class="min-w-0 w-full shrink-0"
+            :aria-hidden="index !== current"
+          >
+            <!-- Only the active slide has height, so the slider height jumps to the active stream -->
+            <div
+              class="relative w-full overflow-hidden bg-black"
+              :style="index === current ? activeCropStyle?.box : undefined"
+            >
+              <template v-if="index === current">
+                <div v-if="loading" class="py-24 text-center text-sm text-gray-200">
+                  Connecting to stream…
+                </div>
+                <div v-else-if="error" class="px-6 py-16 text-center text-sm text-red-400">
+                  {{ error }}
+                </div>
+                <template v-else-if="stream">
+                  <!-- Crop: the stage is scaled/shifted, the video itself stays width: 100% -->
+                  <div v-if="activeCropStyle" class="absolute" :style="activeCropStyle.stage">
+                    <video
+                      :ref="setVideoEl"
+                      class="block h-auto max-w-full w-full"
+                      controls
+                      autoplay
+                      playsinline
+                    />
+                  </div>
+                  <video
+                    v-else
+                    :ref="setVideoEl"
+                    class="block h-auto max-w-full w-full"
+                    controls
+                    autoplay
+                    playsinline
+                  />
+                </template>
+                <div v-else class="py-24 text-center text-sm text-gray-300">
+                  Stream is not running
+                </div>
+              </template>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 p-3 text-sm">
+              <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
+              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
+              <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
+              <span
+                class="shrink-0 px-1 text-base leading-none"
+                role="img"
+                :aria-label="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
+                :title="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
+              >{{ item.audio === 'off' ? '🔇' : '🔈' }}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
 
