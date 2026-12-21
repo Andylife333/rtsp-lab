@@ -16,7 +16,7 @@ packages: []
 allowBuilds:
   esbuild: true
 
-# не подключать agent skills из зависимостей (taze и др.)
+# do not load agent skills from dependencies (taze, etc.)
 skills:
   dirs: []
 

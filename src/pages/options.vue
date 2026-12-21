@@ -10,7 +10,7 @@ defineOptions({
       Options
     </h1>
     <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-      Раздел пока пуст.
+      This section is empty for now.
     </p>
   </div>
 </template>

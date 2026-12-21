@@ -31,7 +31,7 @@ export interface StreamInfo {
     codec: string
     sampleRate?: number | null
     channels?: number | null
-    /** false — звук отключён настройкой Audio: off */
+    /** false — audio is disabled by the Audio: off setting */
     enabled?: boolean
   } | null
   format?: {
@@ -48,13 +48,13 @@ export interface StreamInfo {
 }
 
 /**
- * Одно активное воспроизведение RTSP-потока через релей (POST /api/streams + hls.js).
- * start() сам останавливает предыдущий поток/подключение, stop()/dispose() — завершают текущее.
+ * One active RTSP stream playback through the relay (POST /api/streams + hls.js).
+ * start() stops the previous stream/connection by itself, stop()/dispose() end the current one.
  */
 export function useStreamPlayer() {
   const stream = ref<StreamInfo | null>(null)
   const loading = ref(false)
-  /** Идёт плавное переключение (quality/audio): старый поток ещё играет, новый уже готовится */
+  /** A seamless switch (quality/audio) is in progress: the old stream is still playing while the new one is prepared */
   const switching = ref(false)
   const error = ref('')
   const videoEl = ref<HTMLVideoElement | null>(null)
@@ -114,12 +114,12 @@ export function useStreamPlayer() {
         if (stream.value?.id !== id)
           return
         if (res.status === 404) {
-          loseStream('Поток был остановлен')
+          loseStream('Stream was stopped')
           return
         }
         const data = await res.json()
         if (data.status === 'error') {
-          loseStream(data.error || 'Поток завершился')
+          loseStream(data.error || 'Stream ended')
           return
         }
         if (data.stats)
@@ -130,7 +130,7 @@ export function useStreamPlayer() {
   }
 
   function tryPlay(video: HTMLVideoElement) {
-    // браузеры разрешают автозапуск только без звука — сначала пробуем со звуком, потом mute
+    // browsers allow autoplay only when muted — try with sound first, then mute
     const played = () => {
       switching.value = false
     }
@@ -164,7 +164,7 @@ export function useStreamPlayer() {
           instance.recoverMediaError()
         }
         else {
-          loseStream('Ошибка воспроизведения потока')
+          loseStream('Stream playback error')
         }
       })
       instance.loadSource(info.hlsUrl)
@@ -175,24 +175,24 @@ export function useStreamPlayer() {
       video.addEventListener('loadedmetadata', () => tryPlay(video), { once: true })
     }
     else {
-      loseStream('Браузер не поддерживает воспроизведение HLS')
+      loseStream('This browser does not support HLS playback')
     }
   }
 
   async function start(rawLink: string, quality = '', audio = 'on', seamless = false) {
     const link = (rawLink || '').trim()
     if (!link) {
-      error.value = 'Укажите ссылку на RTSP-поток'
+      error.value = 'Enter an RTSP stream URL'
       return
     }
     if (!/^rtsps?:\/\//i.test(link)) {
-      error.value = 'Ссылка должна начинаться с rtsp:// или rtsps://'
+      error.value = 'The URL must start with rtsp:// or rtsps://'
       return
     }
 
     const my = ++requestId
     error.value = ''
-    // Плавное переключение (quality/audio): старый поток продолжает играть, пока не готов новый
+    // Seamless switch (quality/audio): the old stream keeps playing until the new one is ready
     const keepCurrent = seamless && Boolean(stream.value)
     if (keepCurrent) {
       switching.value = true
@@ -210,22 +210,22 @@ export function useStreamPlayer() {
       })
       const data = await res.json().catch(() => null)
       if (!res.ok)
-        throw new Error(data?.error || `Сервер вернул ошибку ${res.status}`)
+        throw new Error(data?.error || `Server returned error ${res.status}`)
 
       if (my !== requestId) {
-        // пока подключались, пользователь запустил другой поток или новое переключение
+        // while connecting, the user started another stream or a new switch
         if (data?.id)
           deleteStream(data.id)
         return
       }
 
       if (keepCurrent) {
-        // заменяем старый поток новым на том же <video>; switching снимется в tryPlay
+        // replace the old stream with the new one on the same <video>; switching is cleared in tryPlay
         stopStatsPolling()
         destroyPlayer()
       }
       stream.value = data
-      // снимаем loading до playInVideo, чтобы <video> успел отрендериться и ref был доступен
+      // clear loading before playInVideo so <video> renders and the ref is available
       loading.value = false
       startStatsPolling(data.id)
       await playInVideo(data)
@@ -233,15 +233,15 @@ export function useStreamPlayer() {
     catch (e) {
       if (my === requestId) {
         if (keepCurrent) {
-          // переключиться не удалось — оставляем играть старый поток
+          // switch failed — keep the old stream playing
           switching.value = false
-          error.value = e instanceof Error ? e.message : 'Не удалось переключить поток'
+          error.value = e instanceof Error ? e.message : 'Failed to switch stream'
         }
         else {
           stopStatsPolling()
           destroyPlayer()
           loading.value = false
-          error.value = e instanceof Error ? e.message : 'Не удалось запустить поток'
+          error.value = e instanceof Error ? e.message : 'Failed to start stream'
         }
       }
     }
@@ -251,7 +251,7 @@ export function useStreamPlayer() {
     }
   }
 
-  /** Остановить воспроизведение и поток на сервере; незавершённое подключение отменяется */
+  /** Stop playback and the stream on the server; an unfinished connection is cancelled */
   function stop() {
     requestId++
     stopStatsPolling()

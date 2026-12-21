@@ -8,7 +8,7 @@ export default antfu({
 }, {
   files: ['server/**/*.mjs', 'scripts/**/*.mjs'],
   rules: {
-    // ts/unused-imports в этом наборе правил ложно срабатывают на .mjs — используем штатное правило
+    // ts/unused-imports from this config set falsely trigger on .mjs — use the built-in rule instead
     'unused-imports/no-unused-vars': 'off',
     'ts/no-unused-vars': 'off',
     'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],

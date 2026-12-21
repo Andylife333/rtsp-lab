@@ -12,8 +12,8 @@ const links = [
 <template>
   <div class="min-h-full">
     <header class="border-b border-gray-200 dark:border-gray-700">
-      <nav class="mx-auto max-w-2xl flex flex-wrap items-center justify-center gap-1 px-6 py-3" aria-label="Главное меню">
-        <!-- Название = Main (/), версия в <sup> ведёт на страницу версий -->
+      <nav class="mx-auto max-w-2xl flex flex-wrap items-center justify-center gap-1 px-6 py-3" aria-label="Main menu">
+        <!-- Title = Main (/), the version in <sup> opens the versions page -->
         <span class="mr-1 flex items-baseline">
           <RouterLink
             :to="{ name: 'Main' }"
@@ -25,8 +25,8 @@ const links = [
           <RouterLink
             :to="{ name: 'Versions' }"
             class="rounded px-1 py-1.5 text-xs text-teal-600 font-medium dark:text-teal-400 hover:underline"
-            :title="`Версия ${APP_VERSION} — список версий`"
-            :aria-label="`Версия ${APP_VERSION} — список версий`"
+            :title="`Version ${APP_VERSION} — all versions`"
+            :aria-label="`Version ${APP_VERSION} — all versions`"
           >
             <sup>{{ APP_VERSION }}</sup>
           </RouterLink>

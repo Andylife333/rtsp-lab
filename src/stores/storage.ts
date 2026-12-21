@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 
-/** Область кадрирования для слайдера на главной: доли кадра 0..1 */
+/** Crop area for the home page slider: frame fractions 0..1 */
 export interface CropRect {
   x: number
   y: number
@@ -11,9 +11,9 @@ export interface CropRect {
 export interface StreamConfig {
   source: string
   quality: string
-  /** 'on' | 'off' — включать ли звуковую дорожку в HLS */
+  /** 'on' | 'off' — whether to include the audio track in HLS */
   audio: string
-  /** Область кадрирования (для слайдера) или null — показывать кадр целиком */
+  /** Crop area (for the slider) or null — show the whole frame */
   crop: CropRect | null
 }
 
@@ -56,30 +56,30 @@ export function createEmptyStorage(): StorageData {
 }
 
 /**
- * Проверяет и нормализует данные хранилища из localStorage.
- * Старые записи без audio получают audio: 'on'.
+ * Validates and normalizes storage data from localStorage.
+ * Old records without audio get audio: 'on'.
  */
 export function parseStorage(value: unknown): { data: StorageData | null, error: string | null } {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    return { data: null, error: 'Ожидается JSON-объект вида { "streams": [ ... ], "key": "none" }' }
+    return { data: null, error: 'Expected a JSON object like { "streams": [ ... ], "key": "none" }' }
 
   const raw = value as Record<string, unknown>
   const streams: StreamConfig[] = []
 
   if (raw.streams !== undefined) {
     if (!Array.isArray(raw.streams))
-      return { data: null, error: 'Поле "streams" должно быть массивом' }
+      return { data: null, error: 'The "streams" field must be an array' }
 
     for (const [i, item] of raw.streams.entries()) {
       if (!item || typeof item !== 'object' || Array.isArray(item))
-        return { data: null, error: `streams[${i}] должен быть объектом вида { "source": "...", "quality": "...", "audio": "on", "crop": null }` }
+        return { data: null, error: `streams[${i}] must be an object like { "source": "...", "quality": "...", "audio": "on", "crop": null }` }
       const s = item as Record<string, unknown>
       if (typeof s.source !== 'string')
-        return { data: null, error: `streams[${i}].source должен быть строкой` }
+        return { data: null, error: `streams[${i}].source must be a string` }
       if (s.quality !== undefined && typeof s.quality !== 'string')
-        return { data: null, error: `streams[${i}].quality должен быть строкой` }
+        return { data: null, error: `streams[${i}].quality must be a string` }
       if (s.audio !== undefined && typeof s.audio !== 'string')
-        return { data: null, error: `streams[${i}].audio должен быть строкой ("on" или "off")` }
+        return { data: null, error: `streams[${i}].audio must be a string ("on" or "off")` }
       streams.push({
         source: s.source,
         quality: typeof s.quality === 'string' ? s.quality : '',
@@ -90,7 +90,7 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
   }
 
   if (raw.key !== undefined && typeof raw.key !== 'string')
-    return { data: null, error: 'Поле "key" должно быть строкой' }
+    return { data: null, error: 'The "key" field must be a string' }
 
   return {
     data: { streams, key: typeof raw.key === 'string' ? raw.key : 'none' },
@@ -115,7 +115,7 @@ export const useStorageStore = defineStore('storage', () => {
 
   watch(data, persist, { deep: true })
 
-  /** Загружает данные из localStorage (вызывать в onMounted, чтобы не ломать гидрацию SSG) */
+  /** Loads data from localStorage (call in onMounted to keep SSG hydration intact) */
   function hydrate() {
     if (hydrated)
       return

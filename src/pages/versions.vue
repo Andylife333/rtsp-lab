@@ -22,7 +22,7 @@ useHead({
     <section class="flex flex-wrap items-end justify-between gap-4 border border-gray-200 rounded p-5 dark:border-gray-700">
       <div>
         <div class="text-xs text-gray-500 tracking-wide uppercase dark:text-gray-400">
-          Текущая версия
+          Current version
         </div>
         <div class="mt-1 text-3xl font-bold">
           v{{ APP_VERSION }}
@@ -30,7 +30,7 @@ useHead({
       </div>
       <div class="text-right text-sm text-gray-500 dark:text-gray-400">
         <div>
-          Автор:
+          Author:
           <a
             href="https://github.com/Andylife333"
             target="_blank"
@@ -56,7 +56,7 @@ useHead({
             v-if="release.version === APP_VERSION"
             class="rounded-full bg-teal-600/15 px-2 py-0.5 text-xs text-teal-700 font-medium dark:text-teal-300"
           >
-            текущая
+            current
           </span>
           <span v-if="release.date" class="ml-auto text-xs text-gray-500 font-normal dark:text-gray-400">
             {{ formatDate(release.date) }}
@@ -81,7 +81,7 @@ useHead({
     </div>
 
     <p v-else class="mt-5 text-sm text-gray-500 dark:text-gray-400">
-      Записей о версиях пока нет.
+      No releases yet.
     </p>
   </div>
 </template>

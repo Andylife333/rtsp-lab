@@ -1,53 +1,64 @@
 # Changelog
 
-Все заметные изменения проекта **rtsp-lab**.
+All notable changes to the **rtsp-lab** project.
 
-Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версионирование — по [Semantic Versioning](https://semver.org/lang/ru/) (`MAJOR.MINOR.PATCH`). Проект вырос из шаблона [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
+
+## [1.1.1] - 2026-12-22
+
+Full English localization of the project.
+
+### Changed
+
+- Translated all user-facing text to English: Main, Editor, Config, Options, Versions and the header; validation messages, API and relay errors, stream info labels, tooltips and ARIA labels.
+- Translated all code comments, helper scripts, `README.md` and `CHANGELOG.md` (including previous releases) to English.
+- The app now ships with the English locale only; the unused Russian locale (`locales/ru.yml`) has been removed.
 
 ## [1.1.0] - 2026-12-22
 
-Шапка с названием и версией, страницы «О программе» и истории версий.
+Header with the app name and version, plus About and Versions pages.
 
-### Добавлено
+### Added
 
-- **Шапка сайта**: название **Rtsp-lab** стало ссылкой на главную (пункт меню Main убран), сразу после него в теге `<sup>` показывается текущая версия из `package.json`; клик по версии открывает страницу всех версий.
-- **Versions (`/versions`)**: страница истории версий в стиле Exemplarium — текущая версия, автор, дата и лента релизов из `CHANGELOG.md` с секциями и списками изменений, бейдж «текущая».
-- **About (`/about`)**: новый пункт меню и страница с кратким описанием программы на английском языке.
-- **Автогенерация данных о версиях**: скрипт `scripts/sync-version.mjs` собирает `src/generated/app-version.ts` из `package.json` и `CHANGELOG.md` и запускается перед `dev` и `build` (вручную — `pnpm sync-version`).
+- **Site header**: the **Rtsp-lab** title is now a link to the home page (the Main menu item was removed), followed by the current version from `package.json` in a `<sup>` tag; clicking the version opens the versions page.
+- **Versions (`/versions`)**: release history page in the style of Exemplarium — current version, author, date and a feed of releases from `CHANGELOG.md` with sections and change lists, and a "current" badge.
+- **About (`/about`)**: a new menu item and a page with a short overview of the app in English.
+- **Auto-generated version data**: the `scripts/sync-version.mjs` script builds `src/generated/app-version.ts` from `package.json` and `CHANGELOG.md` and runs before `dev` and `build` (manually via `pnpm sync-version`).
 
-### Изменено
+### Changed
 
-- Главная страница теперь открывается по клику на название **Rtsp-lab** в шапке; меню: Editor | Config | About | Options.
+- The home page now opens by clicking the **Rtsp-lab** title in the header; menu: Editor | Config | About | Options.
 
 ## [1.0.0] - 2026-12-22
 
-Первый публичный релиз.
+First public release.
 
-### Добавлено
+### Added
 
-- **Editor (`/editor`)** — редактор потоков:
-  - список потоков из хранилища: номер, `source` (полный путь в атрибуте `title`), `quality`, значок звука 🔈 / 🔇; удаление с подтверждением «Вы уверены? Да / Нет»;
-  - клик по строке открывает блок потока и сразу запускает воспроизведение; повторный клик закрывает блок и останавливает поток;
-  - добавление потока кнопкой «+» → поля Source + Quality → Add; пока форма открыта, блок редактора ниже скрыт;
-  - панель управления: **▶︎** / **⏹︎**, выбор качества **Low / Middle / High**, звук **🔈 / 🔇**, кнопка **Crop**; при остановке Quality/Audio/Crop остаются на месте, скрывается только статистика;
-  - поле **Source** и кнопка **Save**: Source / Quality / Audio / Crop меняют черновик и применяются кнопкой Save (проверка ссылки `rtsp://`, запись в хранилище, плавный перезапуск играющего потока с оверлеем «Переключение…»);
-  - окно потока естественных пропорций (без фиксированного `aspect-ratio`), служебная информация: разрешение (исходное → выходное), видеокодек с профилем, кадров/с, качество, битрейт (замер по HLS-сегментам), аудио, транспорт.
-- **Crop** — кадрирование области потока для слайдера:
-  - рамка с 8 маркерами (углы и середины сторон), перетаскивание и ресайз (минимум 5% кадра, в пределах границ), затемнение вне области, крестик «Убрать кадрирование»;
-  - координаты `{ x, y, w, h }` (доли кадра 0..1, 4 знака) сохраняются в поле `crop` потока;
-  - сохранённый `crop` сразу отображается поверх видео при открытии потока; отжатие Crop сразу сбрасывает `crop` в `null`.
-- **Main (`/`)** — горизонтальный слайдер потоков из хранилища: стрелки `‹ ›`, точки-индикаторы, автозапуск активного слайда, подпись (номер, `source`, `quality`, значок звука); при сохранённом `crop` слайд показывает только выбранную область (клиентская обрезка).
-- **Config (`/config`)** — readonly-просмотр хранилища в формате JSON.
-- **Options (`/options`)** — страница-заглушка.
-- **Хранилище** — Pinia-стор + `localStorage` (ключ `rtsp-lab:storage`), схема `{ streams: [{ source, quality, audio, crop }], key }`; данные сохраняются между сессиями браузера, старые записи без новых полей нормализуются.
-- **Релей RTSP → HLS** (`server/relay.mjs`, `server/index.mjs`):
-  - Node.js + ffmpeg/ffprobe: H.264 копируется без перекодирования, остальные кодеки перекодируются в H.264 (`libx264`), звук в AAC (или `-an` при `audio: off`);
-  - профили качества: `low` (до 640 px, ~400 кбит/с), `middle` (до 960 px, ~1 Мбит/с), `high` (до 1280 px, ~2 Мбит/с);
-  - HLS-сегменты (~1 с), замер битрейта, автоостановка по простою, лимит одновременных потоков, REST API `/api/streams`;
-  - общий композабл воспроизведения `src/composables/useStreamPlayer.ts` для Main и Editor.
-- **Docker** — multi-stage `Dockerfile` (`node:24-alpine`, ffmpeg внутри образа) и `docker-compose.yml` (порт 3000, `host.docker.internal` для RTSP-источников на хосте).
-- **Интерфейс** — тёмная тема, верхнее меню по центру (Main | Editor | Config | Options), PWA, favicon в виде ▶︎.
-- **Качество кода** — ESLint, TypeScript (`vue-tsc`), Vitest.
+- **Editor (`/editor`)** — stream editor:
+  - list of streams from storage: number, `source` (full path in the `title` attribute), `quality`, audio icon 🔈 / 🔇; deletion with an "Are you sure? Yes / No" confirmation;
+  - clicking a row opens the stream block and immediately starts playback; clicking again closes the block and stops the stream;
+  - adding a stream via the "+" button → Source + Quality fields → Add; while the form is open, the editor block below is hidden;
+  - control panel: **▶︎** / **⏹︎**, quality selection **Low / Middle / High**, audio **🔈 / 🔇**, **Crop** button; when stopped, Quality/Audio/Crop stay in place, only the stats are hidden;
+  - **Source** field and **Save** button: Source / Quality / Audio / Crop change the draft and are applied by the Save button (validates the `rtsp://` URL, writes to storage, restarts the playing stream seamlessly with a "Switching…" overlay);
+  - stream window with natural aspect ratio (no fixed `aspect-ratio`), technical info: resolution (source → output), video codec with profile, frames/s, quality, bitrate (measured from HLS segments), audio, transport.
+- **Crop** — crop area of the stream for the slider:
+  - frame with 8 handles (corners and side midpoints), drag and resize (minimum 5% of the frame, within bounds), darkening outside the area, "Remove crop" cross button;
+  - coordinates `{ x, y, w, h }` (fractions of the frame 0..1, 4 decimal places) are saved in the stream's `crop` field;
+  - a saved `crop` is shown over the video immediately when the stream is opened; releasing Crop resets `crop` to `null` immediately.
+- **Main (`/`)** — horizontal slider of streams from storage: arrows `‹ ›`, dot indicators, auto-play of the active slide, caption (number, `source`, `quality`, audio icon); with a saved `crop` the slide shows only the selected area (client-side crop).
+- **Config (`/config`)** — read-only view of storage as JSON.
+- **Options (`/options`)** — placeholder page.
+- **Storage** — Pinia store + `localStorage` (key `rtsp-lab:storage`), schema `{ streams: [{ source, quality, audio, crop }], key }`; data persists across browser sessions, old records without new fields are normalized.
+- **RTSP → HLS relay** (`server/relay.mjs`, `server/index.mjs`):
+  - Node.js + ffmpeg/ffprobe: H.264 is copied without re-encoding, other codecs are transcoded to H.264 (`libx264`), audio to AAC (or `-an` with `audio: off`);
+  - quality profiles: `low` (up to 640 px, ~400 kbps), `middle` (up to 960 px, ~1 Mbps), `high` (up to 1280 px, ~2 Mbps);
+  - HLS segments (~1 s), bitrate measurement, idle auto-stop, concurrent stream limit, REST API `/api/streams`;
+  - shared playback composable `src/composables/useStreamPlayer.ts` for Main and Editor.
+- **Docker** — multi-stage `Dockerfile` (`node:24-alpine`, ffmpeg inside the image) and `docker-compose.yml` (port 3000, `host.docker.internal` for RTSP sources on the host).
+- **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
+- **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.1.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.0.0

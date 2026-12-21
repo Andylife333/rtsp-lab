@@ -1,4 +1,4 @@
-# ── Stage 1: сборка фронтенда ───────────────────────────────────────────
+# ── Stage 1: frontend build ─────────────────────────────────────────────
 FROM node:24-alpine AS build-stage
 
 WORKDIR /app
@@ -12,10 +12,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 COPY . .
 RUN pnpm build
 
-# ── Stage 2: runtime — Node + ffmpeg + собранный dist ───────────────────
+# ── Stage 2: runtime — Node + ffmpeg + built dist ───────────────────────
 FROM node:24-alpine AS production-stage
 
-# ffmpeg нужен релею: ffprobe для разбора параметров потока и ffmpeg для RTSP → HLS
+# ffmpeg is required by the relay: ffprobe to inspect the stream and ffmpeg for RTSP → HLS
 RUN apk add --no-cache ffmpeg
 
 ENV NODE_ENV=production \

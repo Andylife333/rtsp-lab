@@ -1,5 +1,5 @@
-// RTSP → HLS relay на ffmpeg.
-// Используется и в dev/preview-сервере Vite (как middleware), и в standalone server/index.mjs.
+// RTSP → HLS relay built on ffmpeg.
+// Used both in the Vite dev/preview server (as middleware) and in the standalone server/index.mjs.
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -21,8 +21,8 @@ const BASE_DIR = path.join(tmpdir(), 'rtsp-lab-streams')
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
-// Профили качества: влияют на перекодируемые потоки (битрейт видео/аудио и ширина кадра).
-// H.264-видео по-прежнему идёт копией (без перекодирования), качество на него не влияет.
+// Quality profiles: affect transcoded streams (video/audio bitrate and frame width).
+// H.264 video is still copied (not transcoded), so quality does not affect it.
 const QUALITY_PROFILES = {
   low: { maxWidth: 640, videoBitrate: 400_000, maxrate: 480_000, bufsize: 800_000, audioBitrate: '48k' },
   middle: { maxWidth: 960, videoBitrate: 1_000_000, maxrate: 1_200_000, bufsize: 2_000_000, audioBitrate: '64k' },
@@ -71,7 +71,7 @@ function resolveQuality(rawQuality) {
   return { requested: requested || null, name: profile ? requested : null, profile }
 }
 
-// audio: 'on' (по умолчанию) или 'off' — при 'off' звуковая дорожка в HLS не включается
+// audio: 'on' (default) or 'off' — with 'off' the audio track is not included in HLS
 function resolveAudio(rawAudio) {
   if (rawAudio === false || rawAudio === 0)
     return false
@@ -79,7 +79,7 @@ function resolveAudio(rawAudio) {
   return value !== 'off' && value !== 'false' && value !== '0'
 }
 
-// Размер кадра после scale='min(maxWidth,iw)':-2
+// Frame size after scale='min(maxWidth,iw)':-2
 function scaledSize(width, height, maxWidth) {
   if (!width || !height)
     return null
@@ -117,22 +117,22 @@ function endQuietly(res) {
 
 function parseRtspUrl(value) {
   if (typeof value !== 'string')
-    throw new RelayError(400, 'Укажите ссылку на RTSP-поток')
+    throw new RelayError(400, 'Enter an RTSP stream URL')
   const url = value.trim()
   if (!url || url.length > 2048)
-    throw new RelayError(400, 'Некорректная ссылка')
+    throw new RelayError(400, 'Invalid URL')
   let protocol = ''
   try {
     protocol = new URL(url).protocol.toLowerCase()
   }
   catch {
-    // некоторые камеры отдают ссылки с нестандартными символами в пароле — принимаем по префиксу
+    // some cameras return URLs with non-standard characters in the password — accept by prefix
     if (!/^rtsps?:\/\/\S+$/i.test(url))
-      throw new RelayError(400, 'Некорректная ссылка')
+      throw new RelayError(400, 'Invalid URL')
     protocol = 'rtsp:'
   }
   if (protocol !== 'rtsp:' && protocol !== 'rtsps:')
-    throw new RelayError(400, 'Поддерживаются только ссылки rtsp:// и rtsps://')
+    throw new RelayError(400, 'Only rtsp:// and rtsps:// URLs are supported')
   return url
 }
 
@@ -156,7 +156,7 @@ function runProbe(url) {
       proc = spawn(FFPROBE, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     }
     catch (err) {
-      resolve({ ok: false, error: `Не удалось запустить ffprobe: ${err.message}` })
+      resolve({ ok: false, error: `Failed to start ffprobe: ${err.message}` })
       return
     }
     let out = ''
@@ -173,7 +173,7 @@ function runProbe(url) {
         killQuietly(proc)
       resolve(result)
     }
-    timer = setTimeout(finish, PROBE_TIMEOUT_MS, { ok: false, error: 'Истекло время ожидания ответа от потока' })
+    timer = setTimeout(finish, PROBE_TIMEOUT_MS, { ok: false, error: 'Timed out waiting for the stream' })
 
     proc.stdout.on('data', chunk => (out += chunk))
     proc.stderr.on('data', (chunk) => {
@@ -181,11 +181,11 @@ function runProbe(url) {
         err += chunk
     })
     proc.on('error', (e) => {
-      finish({ ok: false, error: e.code === 'ENOENT' ? 'ffprobe не найден: установите ffmpeg и добавьте его в PATH' : e.message })
+      finish({ ok: false, error: e.code === 'ENOENT' ? 'ffprobe not found: install ffmpeg and add it to PATH' : e.message })
     })
     proc.on('close', (code) => {
       if (code !== 0) {
-        finish({ ok: false, error: sanitize(err) || `ffprobe завершился с кодом ${code}` })
+        finish({ ok: false, error: sanitize(err) || `ffprobe exited with code ${code}` })
         return
       }
       try {
@@ -199,7 +199,7 @@ function runProbe(url) {
         })
       }
       catch {
-        finish({ ok: false, error: 'Не удалось разобрать ответ ffprobe' })
+        finish({ ok: false, error: 'Failed to parse ffprobe output' })
       }
     })
   })
@@ -222,7 +222,7 @@ function buildFfmpegArgs(url, dir, probe, quality, audioEnabled) {
     '0:v:0',
   ]
 
-  // H.264 отдаём без перекодирования, остальные кодеки (HEVC, MPEG-4, MJPEG…) — в H.264
+  // H.264 is served without re-encoding; other codecs (HEVC, MPEG-4, MJPEG…) are transcoded to H.264
   if (probe.video.codec_name === 'h264') {
     args.push('-c:v', 'copy')
   }
@@ -298,7 +298,7 @@ function streamInfo(stream) {
   }
 }
 
-// Оценка битрейта HLS по размерам сегментов из текущего плейлиста
+// Estimate HLS bitrate from segment sizes in the current playlist
 async function readHlsStats(stream) {
   const empty = { bitrate: null, segments: 0, bufferedSeconds: 0 }
   try {
@@ -340,7 +340,7 @@ async function waitForPlaylist(stream) {
   const deadline = Date.now() + START_TIMEOUT_MS
   while (Date.now() < deadline) {
     if (stream.exited)
-      throw new RelayError(422, stream.error || 'ffmpeg завершился до начала воспроизведения')
+      throw new RelayError(422, stream.error || 'ffmpeg exited before playback started')
     try {
       const text = await readFile(playlistPath, 'utf8')
       const segments = [...text.matchAll(/^(seg_[\w-]+\.ts)\s*$/gm)].map(m => m[1])
@@ -353,7 +353,7 @@ async function waitForPlaylist(stream) {
     catch {}
     await delay(150)
   }
-  throw new RelayError(504, lastError(stream.stderr) || 'Поток не начал воспроизводиться за отведённое время')
+  throw new RelayError(504, lastError(stream.stderr) || 'Stream did not start playing in time')
 }
 
 async function startStream(rawUrl, rawQuality, rawAudio) {
@@ -361,7 +361,7 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   const quality = resolveQuality(rawQuality)
 
   if (streams.size >= MAX_STREAMS)
-    throw new RelayError(429, 'Достигнут лимит одновременных потоков')
+    throw new RelayError(429, 'Maximum number of concurrent streams reached')
 
   const id = randomBytes(8).toString('hex')
   const dir = path.join(BASE_DIR, id)
@@ -370,11 +370,11 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   const probe = await runProbe(url)
   if (!probe.ok) {
     await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
-    throw new RelayError(422, probe.error || 'Не удалось подключиться к потоку')
+    throw new RelayError(422, probe.error || 'Failed to connect to the stream')
   }
   if (!probe.video) {
     await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
-    throw new RelayError(422, 'В потоке не найдено видеодорожки')
+    throw new RelayError(422, 'No video track found in the stream')
   }
 
   const transcoded = probe.video.codec_name !== 'h264'
@@ -446,7 +446,7 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   catch (err) {
     streams.delete(id)
     await rm(dir, { recursive: true, force: true }).catch(() => {})
-    throw new RelayError(500, `Не удалось запустить ffmpeg: ${err.message}`)
+    throw new RelayError(500, `Failed to start ffmpeg: ${err.message}`)
   }
   stream.proc = proc
 
@@ -466,7 +466,7 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   })
   proc.on('error', (e) => {
     stream.exited = true
-    stream.error = e.code === 'ENOENT' ? 'ffmpeg не найден: установите ffmpeg и добавьте его в PATH' : e.message
+    stream.error = e.code === 'ENOENT' ? 'ffmpeg not found: install ffmpeg and add it to PATH' : e.message
   })
   proc.on('close', (code, signal) => {
     stream.exited = true
@@ -475,12 +475,12 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
     if (stream.stopping)
       return
     stream.status = 'error'
-    stream.error = stream.error || lastError(stream.stderr) || `ffmpeg завершился (код ${code ?? signal})`
+    stream.error = stream.error || lastError(stream.stderr) || `ffmpeg exited (code ${code ?? signal})`
   })
 
   const checkEvery = Math.max(1000, Math.min(10_000, Math.floor(IDLE_TIMEOUT_MS / 2)))
   stream.idleTimer = setInterval(() => {
-    // 'starting' ждёт своего таймаута запуска; 'running' и 'error' (ffmpeg упал) убираются по простою
+    // 'starting' waits for its own start timeout; 'running' and 'error' (ffmpeg crashed) are cleaned up when idle
     if (stream.status === 'starting')
       return
     if (Date.now() - stream.lastAccess > IDLE_TIMEOUT_MS)
@@ -491,7 +491,7 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   try {
     await waitForPlaylist(stream)
     if (stream.exited)
-      throw new RelayError(422, stream.error || 'Поток завершился сразу после запуска')
+      throw new RelayError(422, stream.error || 'Stream exited right after starting')
   }
   catch (err) {
     await stopStream(id)
@@ -558,19 +558,19 @@ async function readJsonBody(req, limit = 16 * 1024) {
   for await (const chunk of req) {
     size += chunk.length
     if (size > limit)
-      throw new RelayError(413, 'Слишком большой запрос')
+      throw new RelayError(413, 'Request body too large')
     chunks.push(chunk)
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
   }
   catch {
-    throw new RelayError(400, 'Некорректный JSON в теле запроса')
+    throw new RelayError(400, 'Invalid JSON in request body')
   }
 }
 
 /**
- * Обрабатывает /api/* и /hls/*. Возвращает true, если запрос обработан релеем.
+ * Handles /api/* and /hls/*. Returns true if the request was handled by the relay.
  */
 export async function handleRelayRequest(req, res) {
   const { pathname } = new URL(req.url || '/', 'http://localhost')
@@ -605,7 +605,7 @@ export async function handleRelayRequest(req, res) {
   if (streamMatch && method === 'GET') {
     const stream = streams.get(streamMatch[1])
     if (!stream) {
-      sendJson(res, 404, { error: 'Поток не найден' })
+      sendJson(res, 404, { error: 'Stream not found' })
       return true
     }
     sendJson(res, 200, { ...streamInfo(stream), stats: await readHlsStats(stream) })
@@ -643,12 +643,12 @@ export async function handleRelayRequest(req, res) {
     return true
   }
 
-  sendJson(res, 404, { error: 'Не найдено' })
+  sendJson(res, 404, { error: 'Not found' })
   return true
 }
 
 /**
- * Connect-совместимый middleware: (req, res, next).
+ * Connect-compatible middleware: (req, res, next).
  */
 export function relayMiddleware(req, res, next) {
   handleRelayRequest(req, res)
@@ -666,6 +666,6 @@ export function relayMiddleware(req, res, next) {
         return
       }
       console.error('[rtsp-relay]', err)
-      sendJson(res, 500, { error: 'Внутренняя ошибка релея' })
+      sendJson(res, 500, { error: 'Internal relay error' })
     })
 }

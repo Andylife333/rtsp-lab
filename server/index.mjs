@@ -1,5 +1,5 @@
-// Standalone-сервер: раздаёт собранный dist/ и релей RTSP → HLS на одном порту.
-// Запуск: node server/index.mjs  (или pnpm start)
+// Standalone server: serves the built dist/ and the RTSP → HLS relay on a single port.
+// Run: node server/index.mjs  (or pnpm start)
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -73,7 +73,7 @@ async function serveStatic(req, res) {
   catch {}
 
   if (!info) {
-    // SPA-fallback только для путей без расширения, иначе честный 404
+    // SPA fallback only for paths without an extension; otherwise return a real 404
     if (path.extname(pathname)) {
       sendText(res, 404, 'Not found')
       return
@@ -83,7 +83,7 @@ async function serveStatic(req, res) {
       info = await stat(target)
     }
     catch {
-      sendText(res, 500, 'Сборка не найдена: выполните pnpm build')
+      sendText(res, 500, 'Build not found: run pnpm build')
       return
     }
   }
@@ -118,7 +118,7 @@ const server = createServer((req, res) => {
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE')
-    console.error(`Порт ${PORT} занят. Укажите другой: PORT=3001 node server/index.mjs`)
+    console.error(`Port ${PORT} is already in use. Try another one: PORT=3001 node server/index.mjs`)
   else
     console.error(err)
   process.exit(1)

@@ -32,7 +32,7 @@ function attachRelay(server: RelayServer) {
   })
 }
 
-// RTSP → HLS релей: /api/* и /hls/* работают и в dev, и в preview
+// RTSP → HLS relay: /api/* and /hls/* work in both dev and preview
 function Relay(): Plugin {
   return {
     name: 'rtsp-relay',

@@ -34,9 +34,9 @@ const AUDIO_CODEC_NAMES: Record<string, string> = {
 }
 
 const QUALITY_OPTIONS = [
-  { value: 'low', label: 'low — до 640 px, ~400 кбит/с' },
-  { value: 'middle', label: 'middle — до 960 px, ~1 Мбит/с' },
-  { value: 'high', label: 'high — до 1280 px, ~2 Мбит/с' },
+  { value: 'low', label: 'low — up to 640 px, ~400 kbps' },
+  { value: 'middle', label: 'middle — up to 960 px, ~1 Mbps' },
+  { value: 'high', label: 'high — up to 1280 px, ~2 Mbps' },
 ]
 
 const AUDIO_OPTIONS = ['on', 'off']
@@ -44,30 +44,30 @@ const AUDIO_OPTIONS = ['on', 'off']
 const store = useStorageStore()
 const { stream, loading, switching, error, videoEl, start: startStream, stop: stopStream, dispose } = useStreamPlayer()
 
-/** Индекс потока, открытого кнопкой Edit (✎); null — блок с плеером и Play скрыт */
+/** Index of the stream opened by clicking its row; null — the player block and Play are hidden */
 const editingIndex = ref<number | null>(null)
 const sourceInput = ref<HTMLInputElement | null>(null)
 
-/** Форма добавления нового потока (открывается кнопкой «+») */
+/** Add-stream form (opened by the "+" button) */
 const formOpen = ref(false)
 const newSource = ref('')
 const newQuality = ref('middle')
 
-/** Индекс потока, для которого открыто подтверждение удаления */
+/** Index of the stream whose delete confirmation is open */
 const confirmDelete = ref<number | null>(null)
 
-/** Выпадающий список выбора качества в панели управления */
+/** Quality dropdown in the control panel */
 const qualityMenuOpen = ref(false)
 const qualityMenuEl = ref<HTMLElement | null>(null)
 
-/** Выпадающий список Audio: on | off в панели управления */
+/** Audio dropdown (on | off) in the control panel */
 const audioMenuOpen = ref(false)
 const audioMenuEl = ref<HTMLElement | null>(null)
 
 const streams = computed(() => store.data.streams)
 const editingStream = computed(() => (editingIndex.value !== null ? streams.value[editingIndex.value] ?? null : null))
 
-/** Маркеры области кадрирования: 4 угла + середины сторон (как на макете) */
+/** Crop area handles: 4 corners + side midpoints */
 const CROP_HANDLES = [
   { name: 'nw', left: '0%', top: '0%', cursor: 'nwse-resize' },
   { name: 'n', left: '50%', top: '0%', cursor: 'ns-resize' },
@@ -82,13 +82,13 @@ const CROP_HANDLES = [
 const CROP_MIN = 0.05
 const CROP_DEFAULT: CropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
 
-// Черновик настроек открытого потока: Source/Quality/Audio/Crop меняются здесь и применяются кнопкой Save
+// Draft settings of the open stream: Source/Quality/Audio/Crop change here and are applied by the Save button
 const draftSource = ref('')
 const draftQuality = ref('')
 const draftAudio = ref('on')
 const draftCrop = ref<CropRect | null>(null)
 
-/** Открыт ли редактор области кадрирования поверх видео */
+/** Whether the crop area editor is open over the video */
 const cropEditorOpen = ref(false)
 const cropOverlayEl = ref<HTMLElement | null>(null)
 
@@ -122,14 +122,14 @@ function syncDraft() {
   draftQuality.value = item?.quality ?? ''
   draftAudio.value = item?.audio === 'off' ? 'off' : 'on'
   draftCrop.value = copyCrop(item?.crop)
-  // если у потока уже сохранён crop — рамка кадрирования сразу показывается поверх видео
+  // if the stream already has a saved crop, show the crop frame over the video right away
   cropEditorOpen.value = Boolean(item?.crop)
   endCropDrag()
 }
 
 watch(editingIndex, syncDraft, { immediate: true, flush: 'sync' })
 
-// если поток остановлен/пропал — прерываем перетаскивание; сам режим Crop остаётся включённым и вернётся при Play
+// if the stream is stopped/gone, cancel any drag; Crop mode itself stays on and returns on Play
 watch(stream, (value) => {
   if (!value)
     endCropDrag()
@@ -150,7 +150,7 @@ const hasDraftChanges = computed(() => {
     || !sameCrop(draftCrop.value, item.crop)
 })
 
-// видео есть только когда поток играет; null при размонтировании старого элемента игнорируем
+// the video exists only while the stream is playing; ignore null when the old element unmounts
 function setVideoEl(el: Element | ComponentPublicInstance | null) {
   if (el instanceof HTMLVideoElement)
     videoEl.value = el
@@ -158,11 +158,11 @@ function setVideoEl(el: Element | ComponentPublicInstance | null) {
 
 function validateSource(value: string): string {
   if (!value) {
-    error.value = 'Укажите ссылку на RTSP-поток'
+    error.value = 'Enter an RTSP stream URL'
     return ''
   }
   if (!/^rtsps?:\/\//i.test(value)) {
-    error.value = 'Ссылка должна начинаться с rtsp:// или rtsps://'
+    error.value = 'The URL must start with rtsp:// or rtsps://'
     return ''
   }
   return value
@@ -182,8 +182,8 @@ function stop() {
   stopStream()
 }
 
-// Клик по потоку в списке: открывает блок редактора и сразу запускает Play;
-// повторный клик по открытому потоку закрывает блок и останавливает воспроизведение
+// Clicking a stream in the list opens the editor block and starts Play right away;
+// clicking the open stream again closes the block and stops playback
 function clickStream(index: number) {
   formOpen.value = false
   confirmDelete.value = null
@@ -203,7 +203,7 @@ function toggleForm() {
   error.value = ''
   confirmDelete.value = null
   if (formOpen.value) {
-    // при добавлении потока всё, что ниже формы (блок редактора), скрывается
+    // when adding a stream, everything below the form (the editor block) is hidden
     if (stream.value || loading.value)
       stop()
     editingIndex.value = null
@@ -241,7 +241,7 @@ function confirmRemove(index: number) {
   if (prevEditing === null)
     return
   if (prevEditing === index) {
-    // удалили открытый в редакторе поток — закрываем блок с плеером
+    // the stream open in the editor was removed — close the player block
     if (stream.value || loading.value)
       stop()
     editingIndex.value = null
@@ -263,7 +263,7 @@ function toggleAudioMenu() {
     qualityMenuOpen.value = false
 }
 
-// Quality и Audio меняют только черновик; к потоку и хранилищу применяются по кнопке Save
+// Quality and Audio only change the draft; they are applied to the stream and storage by the Save button
 function chooseQuality(value: string) {
   qualityMenuOpen.value = false
   draftQuality.value = value
@@ -276,7 +276,7 @@ function chooseAudio(value: string) {
   error.value = ''
 }
 
-// Save: применяет черновик (Source/Quality/Audio/Crop) к хранилищу и к играющему потоку
+// Save: applies the draft (Source/Quality/Audio/Crop) to storage and to the playing stream
 function saveEdits() {
   const item = editingStream.value
   if (!item)
@@ -301,17 +301,17 @@ function saveEdits() {
   item.audio = nextAudio
   item.crop = nextCrop
   if (active) {
-    // новые значения применяются к играющему потоку плавным перезапуском
+    // new values are applied to the playing stream via a seamless restart
     startStream(link, nextQuality, nextAudio, true)
   }
 }
 
-// ── Crop: выделение области кадрирования поверх видео (для слайдера на главной) ──
+// ── Crop: select the crop area over the video (for the slider on the home page) ──
 function removeCrop() {
   endCropDrag()
   draftCrop.value = null
   cropEditorOpen.value = false
-  // отжали Crop / убрали рамку — кадрирование сразу снимается: в JSON crop: null
+  // releasing Crop / removing the frame drops cropping at once: crop: null in JSON
   if (editingStream.value && editingStream.value.crop !== null)
     editingStream.value.crop = null
 }
@@ -320,7 +320,7 @@ function toggleCropEditor() {
   if (!editingStream.value)
     return
   if (cropEditorOpen.value) {
-    // отжимаем кнопку Crop — кадрирование убирается, в слайдере снова весь кадр
+    // releasing the Crop button removes cropping, and the slider shows the whole frame again
     removeCrop()
     return
   }
@@ -430,8 +430,8 @@ function formatBitrate(bps: number | null | undefined) {
   if (!bps || bps <= 0)
     return ''
   if (bps >= 1_000_000)
-    return `${(bps / 1_000_000).toFixed(2)} Мбит/с`
-  return `${Math.round(bps / 1000)} кбит/с`
+    return `${(bps / 1_000_000).toFixed(2)} Mbps`
+  return `${Math.round(bps / 1000)} kbps`
 }
 
 function formatFps(fps: number | null | undefined) {
@@ -444,10 +444,10 @@ function formatChannels(channels: number | null | undefined) {
   if (!channels)
     return ''
   if (channels === 1)
-    return 'моно'
+    return 'mono'
   if (channels === 2)
-    return 'стерео'
-  return `${channels} кан.`
+    return 'stereo'
+  return `${channels} ch`
 }
 
 const infoRows = computed(() => {
@@ -461,7 +461,7 @@ const infoRows = computed(() => {
   const sourceSize = v.width && v.height ? `${v.width} × ${v.height}` : '—'
   const out = v.output
   rows.push({
-    label: 'Разрешение',
+    label: 'Resolution',
     value: out && v.width && v.height && (out.width !== v.width || out.height !== v.height)
       ? `${sourceSize} → ${out.width} × ${out.height}`
       : sourceSize,
@@ -469,12 +469,12 @@ const infoRows = computed(() => {
 
   const videoCodec = `${VIDEO_CODEC_NAMES[v.codec] ?? v.codec.toUpperCase()}${v.profile ? ` (${v.profile})` : ''}`
   rows.push({
-    label: 'Видеокодек',
-    value: v.transcoded ? `${videoCodec} → H.264 (перекодирование)` : videoCodec,
+    label: 'Video codec',
+    value: v.transcoded ? `${videoCodec} → H.264 (transcoded)` : videoCodec,
   })
 
   rows.push({
-    label: 'Кадров/с',
+    label: 'Frame rate',
     value: formatFps(v.fps) || '—',
   })
 
@@ -482,42 +482,42 @@ const infoRows = computed(() => {
   const qualityProfile = info.quality?.profile
   let qualityText: string
   if (!v.transcoded)
-    qualityText = 'не применяется (H.264 идёт копией)'
+    qualityText = 'not applied (H.264 is copied)'
   else if (qualityProfile)
-    qualityText = `${qualityProfile.name}: до ${qualityProfile.maxWidth} px, ~${formatBitrate(qualityProfile.videoBitrate)}${info.audio && !audioDisabled ? ` (AAC ${qualityProfile.audioBitrate})` : ''}`
+    qualityText = `${qualityProfile.name}: up to ${qualityProfile.maxWidth} px, ~${formatBitrate(qualityProfile.videoBitrate)}${info.audio && !audioDisabled ? ` (AAC ${qualityProfile.audioBitrate})` : ''}`
   else
-    qualityText = 'по умолчанию (без ограничения битрейта)'
-  rows.push({ label: 'Качество', value: qualityText })
+    qualityText = 'default (no bitrate limit)'
+  rows.push({ label: 'Quality', value: qualityText })
 
   const liveBitrate = formatBitrate(info.stats?.bitrate)
   const sourceBitrate = formatBitrate(info.format?.bitrate)
   let bitrate = '—'
   if (liveBitrate && sourceBitrate && v.transcoded)
-    bitrate = `≈ ${liveBitrate} (HLS), исходный ${sourceBitrate}`
+    bitrate = `≈ ${liveBitrate} (HLS), source ${sourceBitrate}`
   else if (liveBitrate)
-    bitrate = `≈ ${liveBitrate} (замер HLS)`
+    bitrate = `≈ ${liveBitrate} (HLS measured)`
   else if (sourceBitrate)
     bitrate = `${sourceBitrate} (ffprobe)`
-  rows.push({ label: 'Битрейт', value: bitrate })
+  rows.push({ label: 'Bitrate', value: bitrate })
 
   if (info.audio) {
     const parts = [AUDIO_CODEC_NAMES[info.audio.codec] ?? info.audio.codec.toUpperCase()]
     if (info.audio.sampleRate)
-      parts.push(`${info.audio.sampleRate} Гц`)
+      parts.push(`${info.audio.sampleRate} Hz`)
     const channels = formatChannels(info.audio.channels)
     if (channels)
       parts.push(channels)
     rows.push({
-      label: 'Аудио',
-      value: audioDisabled ? `отключено (в источнике: ${parts.join(', ')})` : parts.join(', '),
+      label: 'Audio',
+      value: audioDisabled ? `disabled (source: ${parts.join(', ')})` : parts.join(', '),
     })
   }
   else {
-    rows.push({ label: 'Аудио', value: 'нет' })
+    rows.push({ label: 'Audio', value: 'none' })
   }
 
   rows.push({
-    label: 'Транспорт',
+    label: 'Transport',
     value: `RTSP (${(info.transport || 'tcp').toUpperCase()}) → HLS`,
   })
 
@@ -530,15 +530,15 @@ const infoRows = computed(() => {
     <section class="border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-medium">
-          Потоки
+          Streams
           <span class="ml-1 text-gray-500 font-normal dark:text-gray-400">{{ streams.length }}</span>
         </h2>
         <button
           type="button"
           class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center rounded text-teal-600 hover:bg-teal-600/15 dark:text-teal-400"
           :aria-expanded="formOpen"
-          aria-label="Добавить поток"
-          title="Добавить поток"
+          aria-label="Add stream"
+          title="Add stream"
           @click="toggleForm"
         >
           <span class="i-carbon-add block text-base" />
@@ -551,36 +551,36 @@ const infoRows = computed(() => {
             v-if="confirmDelete === index"
             class="flex flex-wrap items-center justify-between gap-2 rounded bg-red-500/10 px-2 py-1.5"
           >
-            <span class="text-red-600 dark:text-red-400">Вы уверены?</span>
+            <span class="text-red-600 dark:text-red-400">Are you sure?</span>
             <span class="flex items-center gap-1">
               <button
                 type="button"
                 class="cursor-pointer border border-red-500/50 rounded px-3 py-1 text-red-600 hover:bg-red-500/15 dark:text-red-400"
                 @click="confirmRemove(index)"
               >
-                Да
+                Yes
               </button>
               <button
                 type="button"
                 class="cursor-pointer border border-gray-300 rounded px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
                 @click="cancelRemove()"
               >
-                Нет
+                No
               </button>
             </span>
           </div>
           <div v-else class="flex items-center gap-1">
-            <!-- Клик по строке открывает редактор потока и сразу запускает Play -->
+            <!-- Clicking a row opens the stream editor and starts Play right away -->
             <button
               type="button"
               class="min-w-0 flex flex-1 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left"
               :class="index === editingIndex ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
               :aria-pressed="index === editingIndex"
-              :title="index === editingIndex ? 'Закрыть редактор потока' : 'Открыть поток и запустить Play'"
+              :title="index === editingIndex ? 'Close stream editor' : 'Open stream and start Play'"
               @click="clickStream(index)"
             >
               <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
-              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source || undefined">{{ item.source || '— ссылка не задана —' }}</span>
+              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source || undefined">{{ item.source || '— no source —' }}</span>
               <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
@@ -592,8 +592,8 @@ const infoRows = computed(() => {
             <button
               type="button"
               class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center rounded text-red-500 hover:bg-red-500/15"
-              :aria-label="`Удалить поток ${index + 1}`"
-              title="Удалить поток"
+              :aria-label="`Remove stream ${index + 1}`"
+              title="Remove stream"
               @click="askRemove(index)"
             >
               <span class="i-carbon-close block text-base" />
@@ -602,7 +602,7 @@ const infoRows = computed(() => {
         </li>
       </ul>
       <p v-else class="mt-3 text-gray-500 dark:text-gray-400">
-        Потоков пока нет. Нажмите «+», чтобы добавить.
+        No streams yet. Click "+" to add one.
       </p>
     </section>
 
@@ -650,7 +650,7 @@ const infoRows = computed(() => {
         v-if="loading"
         class="w-full flex items-center justify-center border border-gray-200 rounded bg-black/80 py-24 text-sm text-gray-200 dark:border-gray-700"
       >
-        Подключение к потоку…
+        Connecting to stream…
       </div>
       <div v-else-if="stream" class="relative w-full overflow-hidden border border-gray-200 rounded bg-black dark:border-gray-700">
         <video
@@ -660,17 +660,17 @@ const infoRows = computed(() => {
           autoplay
           playsinline
         />
-        <!-- Плавное переключение качества/звука: старый поток ещё виден, новый готовится -->
+        <!-- Seamless quality/audio switch: the old stream is still visible while the new one is prepared -->
         <div
           v-if="switching"
           class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40"
         >
           <span class="flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs text-white">
             <span class="i-carbon-renew block animate-spin text-sm" aria-hidden="true" />
-            Переключение…
+            Switching…
           </span>
         </div>
-        <!-- Crop: изменяемая область кадрирования поверх видео (координаты — доли кадра 0..1) -->
+        <!-- Crop: editable crop area over the video (coordinates are frame fractions 0..1) -->
         <div
           v-if="cropEditorOpen && draftCrop"
           ref="cropOverlayEl"
@@ -699,8 +699,8 @@ const infoRows = computed(() => {
           <button
             type="button"
             class="absolute right-2 top-2 h-7 w-7 flex cursor-pointer items-center justify-center rounded-full bg-black/70 text-white hover:bg-black/90"
-            title="Убрать кадрирование"
-            aria-label="Убрать кадрирование"
+            title="Remove crop"
+            aria-label="Remove crop"
             @pointerdown.stop
             @click="clearCrop"
           >
@@ -712,16 +712,16 @@ const infoRows = computed(() => {
         v-else
         class="w-full flex items-center justify-center border border-gray-200 rounded bg-black/60 py-24 text-sm text-gray-300 dark:border-gray-700"
       >
-        Поток не запущен — нажмите Play
+        Stream is not running — press Play
       </div>
     </div>
 
-    <!-- Панель управления: кнопки Play / Stop, Quality и другие — сюда же добавляются новые кнопки -->
+    <!-- Control panel: Play / Stop, Quality and other buttons — new buttons go here too -->
     <div
       v-if="editingStream"
       class="mt-4 flex flex-wrap items-center justify-center gap-2"
       role="group"
-      aria-label="Панель управления"
+      aria-label="Control panel"
     >
       <button
         v-if="stream"
@@ -745,7 +745,7 @@ const infoRows = computed(() => {
         ▶︎
       </button>
 
-      <!-- Quality: выбор профиля (черновик, применяется кнопкой Save); доступен всё время, пока открыт блок -->
+      <!-- Quality: profile selection (draft, applied by the Save button); available whenever the block is open -->
       <div ref="qualityMenuEl" class="relative">
         <button
           type="button"
@@ -762,7 +762,7 @@ const infoRows = computed(() => {
         <div
           v-if="qualityMenuOpen"
           role="listbox"
-          aria-label="Качество потока"
+          aria-label="Stream quality"
           class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 rounded bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
         >
           <button
@@ -780,7 +780,7 @@ const infoRows = computed(() => {
         </div>
       </div>
 
-      <!-- Audio: on | off — включать ли звук (черновик, применяется кнопкой Save); доступен всё время, пока открыт блок -->
+      <!-- Audio: on | off — whether to include audio (draft, applied by the Save button); available whenever the block is open -->
       <div ref="audioMenuEl" class="relative">
         <button
           type="button"
@@ -797,7 +797,7 @@ const infoRows = computed(() => {
         <div
           v-if="audioMenuOpen"
           role="listbox"
-          aria-label="Звук потока"
+          aria-label="Stream audio"
           class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 rounded bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
         >
           <button
@@ -815,7 +815,7 @@ const infoRows = computed(() => {
         </div>
       </div>
 
-      <!-- Crop: кадрирование области потока для слайдера (доступно при воспроизведении) -->
+      <!-- Crop: crop the stream area for the slider (available during playback) -->
       <button
         type="button"
         class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 rounded px-4 py-2 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
@@ -823,7 +823,7 @@ const infoRows = computed(() => {
         :disabled="!stream"
         :aria-pressed="cropEditorOpen"
         aria-label="Crop"
-        :title="cropEditorOpen ? 'Убрать кадрирование (crop: null)' : (stream ? 'Кадрирование: выделить область для слайдера' : 'Кадрирование доступно при воспроизведении')"
+        :title="cropEditorOpen ? 'Remove crop (crop: null)' : (stream ? 'Crop: select the area for the slider' : 'Crop is available during playback')"
         @click="toggleCropEditor"
       >
         <span class="i-carbon-crop block text-base" aria-hidden="true" />
@@ -831,7 +831,7 @@ const infoRows = computed(() => {
       </button>
     </div>
 
-    <!-- Редактирование открытого потока: Source + Save (применяет Source/Quality/Audio/Crop) -->
+    <!-- Editing the open stream: Source + Save (applies Source/Quality/Audio/Crop) -->
     <div v-if="editingStream" class="mt-4 flex items-center gap-2 text-sm">
       <label for="edit-source" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Source</label>
       <input
@@ -847,7 +847,7 @@ const infoRows = computed(() => {
         type="button"
         class="shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
         :disabled="!hasDraftChanges"
-        title="Применить изменения"
+        title="Apply changes"
         @click="saveEdits"
       >
         Save
@@ -860,7 +860,7 @@ const infoRows = computed(() => {
       :class="switching ? 'opacity-60' : ''"
     >
       <h2 class="font-medium">
-        Информация о потоке
+        Stream info
       </h2>
 
       <dl class="mt-4 space-y-1.5">

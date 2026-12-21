@@ -1,70 +1,70 @@
 # rtsp-lab
 
-Стартер на базе [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) с просмотром RTSP-потоков в браузере.
+A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) for viewing RTSP streams in the browser.
 
-Сверху по центру на всех страницах — шапка (layout `src/layouts/default.vue`): название **Rtsp-lab** (ссылка на главную `/`, она же пункт меню Main) с текущей версией в теге `<sup>` (версия берётся из `package.json`; клик по ней открывает страницу версий), далее меню **Editor | Config | About | Options**.
+At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Editor | Config | About | Options**.
 
-Роуты: `Main` — `/` (слайдер потоков), `Editor` — `/editor` (редактор потоков и просмотр RTSP), `Config` — `/config` (JSON-хранилище), `About` — `/about` (краткое описание программы на английском), `Options` — `/options` (заглушка), `Versions` — `/versions` (история версий из `CHANGELOG.md`, не в меню — открывается по клику на версию в шапке).
+Routes: `Main` — `/` (stream slider), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (placeholder), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
-## Версии (`/versions`, `/about`)
+## Versions (`/versions`, `/about`)
 
-- `CHANGELOG.md` ведётся по Keep a Changelog; версия проекта — SemVer в `package.json` (`1.0.0` → `1.1.0` → …), релизам соответствуют теги `vX.Y.Z` и GitHub Releases.
-- `scripts/sync-version.mjs` читает `package.json` и `CHANGELOG.md` и генерирует `src/generated/app-version.ts` (`APP_VERSION`, `CHANGELOG`); запускается перед `pnpm dev` и `pnpm build`, вручную — `pnpm sync-version`. Если в `CHANGELOG.md` нет раздела для текущей версии из `package.json`, скрипт завершается с ошибкой.
-- Страница `/versions` показывает текущую версию, автора, дату и ленту релизов с секциями и списками изменений (бейдж «текущая» у активной версии).
-- Страница `/about` — краткий рассказ о программе на английском языке.
+- `CHANGELOG.md` follows Keep a Changelog; the project version is SemVer in `package.json` (`1.0.0` → `1.1.0` → …), releases correspond to `vX.Y.Z` tags and GitHub Releases.
+- `scripts/sync-version.mjs` reads `package.json` and `CHANGELOG.md` and generates `src/generated/app-version.ts` (`APP_VERSION`, `CHANGELOG`); it runs before `pnpm dev` and `pnpm build`, and manually via `pnpm sync-version`. If `CHANGELOG.md` has no section for the current version from `package.json`, the script exits with an error.
+- The `/versions` page shows the current version, author, date and a feed of releases with sections and change lists (a "current" badge on the active version).
+- The `/about` page is a short overview of the app.
 
 ## Main (`src/pages/index.vue`)
 
-Главная страница показывает потоки из хранилища (то, что отредактировано в Editor) в виде **горизонтального слайдера**:
+The home page shows the streams from storage (as edited in Editor) as a **horizontal slider**:
 
-- слайды листаются стрелками `‹` / `›` и точками-индикаторами (по кругу); трек сдвигается плавной анимацией `translateX`;
-- в каждом слайде — окно видео и подпись: номер, `source`, `quality` и значок звука: 🔈 — звук включён, 🔇 — выключен (`title`/`aria-label` «Audio: on/off»);
-- если у потока сохранён `crop` (`{ x, y, w, h }` в долях кадра), слайдер показывает только эту область: контейнер получает пропорции области, а видео масштабируется и сдвигается (клиентская обрезка, релей не задействуется); без `crop` кадр показывается целиком;
-- автоматически воспроизводится только активный слайд (с его `quality` и `audio`); при переключении предыдущий поток останавливается на сервере и запускается новый, при уходе со страницы поток останавливается;
-- если поток не запустился, в окне слайда показывается ошибка; если хранилище пустое — подсказка добавить потоки в Editor.
+- slides are navigated with the `‹` / `›` arrows and dot indicators (wrapping around); the track moves with a smooth `translateX` animation;
+- each slide contains a video window and a caption: number, `source`, `quality` and an audio icon: 🔈 — audio on, 🔇 — off (`title`/`aria-label` "Audio: on/off");
+- if a stream has a saved `crop` (`{ x, y, w, h }` as fractions of the frame), the slider shows only that area: the container gets the aspect ratio of the area, and the video is scaled and shifted (client-side crop, the relay is not involved); without `crop` the whole frame is shown;
+- only the active slide plays automatically (with its `quality` and `audio`); when switching, the previous stream is stopped on the server and a new one is started; leaving the page stops the stream;
+- if a stream fails to start, an error is shown in the slide window; if storage is empty, there is a hint to add streams in Editor.
 
-Общая логика воспроизведения (POST `/api/streams`, hls.js, опрос статистики, остановка/отмена) вынесена в композабл `src/composables/useStreamPlayer.ts` и используется и в Main, и в Editor.
+The shared playback logic (POST `/api/streams`, hls.js, stats polling, stop/cancel) lives in the `src/composables/useStreamPlayer.ts` composable and is used by both Main and Editor.
 
 ## Editor (`src/pages/editor.vue`)
 
-- Блок **«Потоки»** — список потоков из хранилища: номер, `source` (обрезается по ширине, полный путь — в атрибуте `title`), `quality` и значок звука (🔈 — звук включён, 🔇 — выключен). Справа у каждого потока красный крест — удаление с подтверждением «Вы уверены? Да / Нет».
-- **Клик по строке потока** открывает блок редактора и **сразу запускает Play** этого потока. Повторный клик по уже открытому потоку закрывает блок и останавливает воспроизведение; клик по другому потоку переключает блок на него (предыдущий поток останавливается, новый сразу запускается).
-- Кнопка **«+»** открывает (и закрывает) форму добавления: поля **Source** (ссылка `rtsp://...`) и **Quality** (список `low` / `middle` / `high` с подсказкой по битрейту), справа от Quality — кнопка **Add**, которая проверяет ссылку и добавляет поток в хранилище. Пока форма добавления открыта, весь блок редактора ниже неё скрыт (воспроизведение останавливается); клик по строке потока закрывает форму.
-- Под панелью управления при открытом потоке — поле **Source** и кнопка **Save**. Source, Quality, Audio и Crop меняют только черновик (поток и хранилище не трогаются, пока не нажата **Save**; Enter в поле Source тоже сохраняет). Save проверяет ссылку, записывает `source` / `quality` / `audio` / `crop` в хранилище и, если поток играет, плавно перезапускает его с новыми значениями; без изменений кнопка Save неактивна. Клик по открытому потоку (закрытие блока) или открытие формы «+» сбрасывает несохранённый черновик.
-- **Crop** (кнопка после Audio, активна во время воспроизведения) включает поверх видео изменяемую область кадрирования: рамка с 8 круглыми маркерами (углы и середины сторон) — её можно перетаскивать за середину и тянуть за маркеры (минимум 5% кадра, не выходит за границы). Затемнение вокруг области показывает, какая часть кадра попадёт в слайдер. Координаты `{ x, y, w, h }` (доли кадра 0..1, округление до 4 знаков) пишутся в черновик и сохраняются в `crop` по кнопке **Save**.
-- Если у потока `crop` уже сохранён, то при открытии потока (клик по строке) рамка кадрирования **сразу отображается** поверх видео (как только стартует воспроизведение). Если кадрирование не нужно — отжатие кнопки **Crop** (или крестик ✕ на видео) сразу убирает его: `crop` становится `null` в хранилище без нажатия Save, и слайдер снова показывает весь кадр. Включение Crop у потока без `crop` создаёт черновик области (10% / 10% / 80% / 80%), который сохраняется кнопкой Save. При ⏹︎ рамка скрывается вместе с видео и возвращается при следующем ▶︎, если режим Crop не был отжат. Само видео в Editor не обрезается — область применяется только в слайдере на Main.
-- Окно потока: пока поток не запущен — заглушка «Поток не запущен — нажмите Play», после **▶︎** — `<video>`.
-- **Панель управления** (по центру между окном потока и статистикой): кнопка **▶︎** (`aria-label="Play"`) запускает открытый в редакторе поток (с сохранёнными значениями), кнопка **⏹︎** (`aria-label="Stop"`) останавливает воспроизведение и поток на сервере (ffmpeg завершается, камера освобождается); в окне потока появляется заглушка «Поток не запущен — нажмите Play».
-- В панели управления после ▶︎/⏹︎ всегда (пока открыт блок — и во время воспроизведения, и после ⏹︎) показываются кнопка качества с названием выбранного профиля — **Low** / **Middle** / **High** (по клику список `low | middle | high`) — кнопка звука **🔈** (вкл) / **🔇** (выкл) и кнопка **Crop** (кадрирование, активна при воспроизведении). Выбор качества/звука меняет черновик; применяется он по кнопке **Save**.
-- **Audio: off** — звук не включается в HLS (ffmpeg получает `-an`), в панели информации пишется «Аудио: отключено (в источнике: …)». Для новых потоков Audio по умолчанию `on`.
-- Блок **«Информация о потоке»** отображается только во время воспроизведения; после ⏹︎ он скрывается (статус «Воспроизводится / Отключён» не показывается), а панель управления с ▶︎, Quality и Audio остаётся.
-- Служебная информация: разрешение (для перекодируемых — с учётом масштабирования, `исходное → выходное`), видеокодек с профилем (и пометка о перекодировании), кадров/с, качество (какой профиль применён), битрейт (замер по HLS-сегментам, обновляется каждые 2 с; для перекодируемых потоков — плюс исходный битрейт от ffprobe, если он известен), аудиокодек с частотой и числом каналов (или «отключено»), транспорт.
+- The **Streams** block is a list of streams from storage: number, `source` (truncated to fit, full path in the `title` attribute), `quality` and an audio icon (🔈 — audio on, 🔇 — off). On the right of each stream is a red cross — delete with an "Are you sure? Yes / No" confirmation.
+- **Clicking a stream row** opens the editor block and **immediately starts Play** for that stream. Clicking the already open stream again closes the block and stops playback; clicking another stream switches the block to it (the previous stream stops, the new one starts immediately).
+- The **"+"** button opens (and closes) the add form: **Source** (`rtsp://...` URL) and **Quality** (`low` / `middle` / `high` list with bitrate hints) fields, with an **Add** button to the right of Quality that validates the URL and adds the stream to storage. While the add form is open, the whole editor block below it is hidden (playback stops); clicking a stream row closes the form.
+- Below the control panel, when a stream is open, are the **Source** field and the **Save** button. Source, Quality, Audio and Crop only change the draft (the stream and storage are untouched until **Save** is pressed; Enter in the Source field also saves). Save validates the URL, writes `source` / `quality` / `audio` / `crop` to storage and, if the stream is playing, seamlessly restarts it with the new values; without changes the Save button is disabled. Clicking the open stream (closing the block) or opening the "+" form discards the unsaved draft.
+- **Crop** (the button after Audio, enabled during playback) turns on an editable crop area over the video: a frame with 8 round handles (corners and side midpoints) — it can be dragged by its middle and resized by the handles (minimum 5% of the frame, staying within bounds). Darkening around the area shows which part of the frame will appear in the slider. The coordinates `{ x, y, w, h }` (fractions of the frame 0..1, rounded to 4 decimal places) are written to the draft and saved to `crop` by the **Save** button.
+- If a stream already has a saved `crop`, then when the stream is opened (clicking the row) the crop frame is **shown immediately** over the video (as soon as playback starts). If cropping is not needed, releasing the **Crop** button (or the ✕ cross on the video) removes it at once: `crop` becomes `null` in storage without pressing Save, and the slider shows the whole frame again. Turning Crop on for a stream without `crop` creates a draft area (10% / 10% / 80% / 80%), which is saved by the Save button. On ⏹︎ the frame is hidden along with the video and returns on the next ▶︎ if the Crop mode was not released. The video itself in Editor is not cropped — the area is applied only in the slider on Main.
+- Stream window: while the stream is not running, a placeholder "Stream is not running — press Play" is shown; after **▶︎** — the `<video>`.
+- **Control panel** (centered between the stream window and the stats): the **▶︎** button (`aria-label="Play"`) starts the stream open in the editor (with the saved values), the **⏹︎** button (`aria-label="Stop"`) stops playback and the stream on the server (ffmpeg terminates, the camera is released); the placeholder "Stream is not running — press Play" appears in the stream window.
+- In the control panel after ▶︎/⏹︎, always (while the block is open — both during playback and after ⏹︎) the quality button showing the selected profile — **Low** / **Middle** / **High** (clicking opens the `low | middle | high` list) — the audio button **🔈** (on) / **🔇** (off) and the **Crop** button (cropping, enabled during playback) are shown. Choosing quality/audio changes the draft; it is applied by the **Save** button.
+- **Audio: off** — audio is not included in HLS (ffmpeg receives `-an`), and the info panel says "Audio: disabled (source: …)". For new streams Audio defaults to `on`.
+- The **Stream info** block is shown only during playback; after ⏹︎ it is hidden (the "Playing / Disabled" status is not shown), while the control panel with ▶︎, Quality and Audio remains.
+- Technical details: resolution (for transcoded streams — including scaling, `source → output`), video codec with profile (and a transcode note), frames/s, quality (which profile is applied), bitrate (measured from HLS segments, updated every 2 s; for transcoded streams — plus the source bitrate from ffprobe, if known), audio codec with sample rate and channel count (or "disabled"), transport.
 
-### Quality и перекодирование
+### Quality and transcoding
 
-`quality` из хранилища передаётся в релей при нажатии **Play** (`POST /api/streams { url, quality, audio }`) и задаёт параметры кодирования для **перекодируемых** потоков (HEVC, MPEG-4, MJPEG и т.д.):
+`quality` from storage is passed to the relay when **Play** is pressed (`POST /api/streams { url, quality, audio }`) and sets encoding parameters for **transcoded** streams (HEVC, MPEG-4, MJPEG, etc.):
 
-| quality  | ширина кадра | битрейт видео (цель / maxrate) | аудио AAC |
-| -------- | ------------ | ------------------------------ | --------- |
-| `low`    | до 640 px    | 400 кбит/с / 480 кбит/с        | 48 кбит/с |
-| `middle` | до 960 px    | 1 Мбит/с / 1.2 Мбит/с          | 64 кбит/с |
-| `high`   | до 1280 px   | 2 Мбит/с / 2.4 Мбит/с          | 96 кбит/с |
+| quality  | frame width   | video bitrate (target / maxrate) | AAC audio |
+| -------- | ------------- | -------------------------------- | --------- |
+| `low`    | up to 640 px  | 400 kbps / 480 kbps              | 48 kbps   |
+| `middle` | up to 960 px  | 1 Mbps / 1.2 Mbps                | 64 kbps   |
+| `high`   | up to 1280 px | 2 Mbps / 2.4 Mbps                | 96 kbps   |
 
-- H.264-потоки видео идут копией (`-c:v copy`), поэтому `quality` на них не влияет — в панели информации так и написано; аудио у них по-прежнему перекодируется в AAC (битрейт аудио берётся из профиля).
-- Неизвестное или пустое значение `quality` — настройки по умолчанию (до 1280 px, без явного ограничения битрейта, аудио 64 кбит/с).
-- Параметры профилей — константа `QUALITY_PROFILES` в `server/relay.mjs`.
-- `audio`: `on` (по умолчанию) или `off`; при `off` звуковая дорожка не попадает в HLS (в ответе API `audio.enabled: false`). Работает и для H.264-копии, и для перекодируемых потоков.
+- H.264 streams are copied untouched (`-c:v copy`), so `quality` does not affect them — the info panel says so; their audio is still transcoded to AAC (the audio bitrate comes from the profile).
+- An unknown or empty `quality` value uses the defaults (up to 1280 px, no explicit bitrate limit, 64 kbps audio).
+- Profile parameters are defined in the `QUALITY_PROFILES` constant in `server/relay.mjs`.
+- `audio`: `on` (default) or `off`; with `off` the audio track is not included in HLS (the API response has `audio.enabled: false`). Works for both H.264 copy and transcoded streams.
 
-### Плавное переключение (Save с новыми Quality / Audio / Source)
+### Seamless switching (Save with new Quality / Audio / Source)
 
-- Окно потока (и в Editor, и в слайдере на Main) имеет естественные пропорции видео — без фиксированного `aspect-ratio`: ширина равна ширине колонки, высота считается по соотношению сторон потока (например, 640×720 даёт высокий портретный блок без чёрных полей по бокам). Заглушки «Подключение к потоку…» / «Поток не запущен» — компактные блоки с вертикальными отступами (`py-24`), поэтому при старте потока высота растёт до натуральной.
-- При плавном переключении (Save) `<video>` не размонтируется, а пропорции потока при смене качества/звука сохраняются (масштабирование `scale` не меняет соотношение сторон), так что окно не «прыгает».
-- При нажатии **Save** с новыми **Quality** / **Audio** / **Source** во время воспроизведения старый поток продолжает играть, пока релей готовит новый: поверх видео показывается полупрозрачный оверлей «Переключение…» со спиннером, кнопки панели управления и блок информации остаются на месте (информация слегка приглушается). Когда новый поток готов и начал воспроизводиться, оверлей исчезает. Если переключиться не удалось, старый поток продолжает играть, а ошибка выводится текстом.
-- В `useStreamPlayer` для этого есть флаг `switching` и параметр `start(link, quality, audio, seamless = true)`: старый поток уничтожается только после успешного ответа релея на новый запрос.
+- The stream window (both in Editor and in the Main slider) uses the video's natural aspect ratio — no fixed `aspect-ratio`: the width equals the column width, and the height is derived from the stream's aspect ratio (for example, 640×720 gives a tall portrait block without black bars on the sides). The "Connecting to stream…" / "Stream is not running" placeholders are compact blocks with vertical padding (`py-24`), so when a stream starts the height grows to its natural size.
+- During seamless switching (Save), the `<video>` is not unmounted, and the stream's aspect ratio is preserved when quality/audio change (`scale` scaling does not change the aspect ratio), so the window does not "jump".
+- When **Save** is pressed with new **Quality** / **Audio** / **Source** during playback, the old stream keeps playing while the relay prepares the new one: a translucent "Switching…" overlay with a spinner appears over the video, while the control panel buttons and the info block remain in place (the info is slightly dimmed). Once the new stream is ready and starts playing, the overlay disappears. If the switch fails, the old stream keeps playing and the error is shown as text.
+- In `useStreamPlayer` this is handled by the `switching` flag and the `start(link, quality, audio, seamless = true)` parameter: the old stream is destroyed only after a successful relay response to the new request.
 
 ## Config (`src/pages/config.vue`)
 
-Textarea с хранилищем в виде JSON — **только для чтения** (можно выделять и копировать, редактирования и кнопки Save нет). Содержимое обновляется автоматически при изменениях в Editor.
+A textarea with the storage as JSON — **read-only** (you can select and copy, there is no editing or Save button). The content updates automatically when Editor changes.
 
 ```json
 {
@@ -91,92 +91,92 @@ Textarea с хранилищем в виде JSON — **только для чт
 }
 ```
 
-Хранилище живёт в `localStorage` браузера под ключом `rtsp-lab:storage` (`src/stores/storage.ts`) — сохраняется после закрытия браузера и общее для Editor и Config. Формируется в Editor (добавление/удаление потоков, Quality, Audio и Crop). Если в сохранённых данных нет `streams` или `key`, подставляются `[]` и `"none"`; если у потока нет `quality` — пустая строка, если нет `audio` — `"on"`, если нет `crop` — `null` (так старые записи продолжают работать); некорректный `crop` сбрасывается в `null`, координаты обрезаются по границам кадра.
+Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop). If the saved data has no `streams` or `key`, they default to `[]` and `"none"`; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
 
-## Как это работает
+## How it works
 
-Браузеры не умеют воспроизводить RTSP напрямую, поэтому в проект встроен лёгкий релей на Node.js + ffmpeg:
+Browsers cannot play RTSP directly, so the project includes a lightweight Node.js + ffmpeg relay:
 
-1. `POST /api/streams` с `{ "url": "rtsp://...", "quality": "middle", "audio": "on" }` — релей пробует подключиться (`ffprobe`) и запускает `ffmpeg`, который забирает RTSP (по TCP) и упаковывает его в **HLS** (сегменты `.ts` + `index.m3u8`) во временной папке ОС.
-   - H.264 отдаётся без перекодирования (`-c:v copy`), остальные кодеки (HEVC, MPEG-4, MJPEG…) перекодируются в H.264 (`libx264`, `ultrafast`) с параметрами из `quality` (ширина кадра и битрейт — см. таблицу выше).
-   - Звук, если он есть и `audio` не `off`, перекодируется в AAC (битрейт — из профиля `quality` или 64 кбит/с); при `audio: "off"` или отсутствии аудиодорожки поток идёт без звука.
-2. Страница получает `hlsUrl` и играет его через [hls.js](https://github.com/video-dev/hls.js) (в Safari — нативный HLS).
-3. Страница периодически запрашивает `GET /api/streams/:id`: статус потока и статистику (битрейт считается по размерам и длительности сегментов из плейлиста, `stats.bitrate` в бит/с).
-4. **Stop**, закрытие/смена потока в редакторе, удаление открытого потока, уход со страницы или простой потока (нет запросов 60 с) останавливают ffmpeg и удаляют временные файлы.
+1. `POST /api/streams` with `{ "url": "rtsp://...", "quality": "middle", "audio": "on" }` — the relay probes the stream (`ffprobe`) and starts `ffmpeg`, which pulls the RTSP stream (over TCP) and packages it into **HLS** (`.ts` segments + `index.m3u8`) in the OS temporary directory.
+   - H.264 is served without re-encoding (`-c:v copy`), other codecs (HEVC, MPEG-4, MJPEG…) are transcoded to H.264 (`libx264`, `ultrafast`) using the parameters from `quality` (width and bitrate — see the table above).
+   - Audio, if present and `audio` is not `off`, is transcoded to AAC (bitrate from the `quality` profile or 64 kbps); with `audio: "off"` or no audio track, the stream has no sound.
+2. The page receives `hlsUrl` and plays it via [hls.js](https://github.com/video-dev/hls.js) (or native HLS in Safari).
+3. The page periodically requests `GET /api/streams/:id`: stream status and stats (bitrate is calculated from segment sizes and durations in the playlist, `stats.bitrate` in bit/s).
+4. **Stop**, closing/switching a stream in the editor, deleting the open stream, leaving the page, or an idle stream (no requests for 60 s) stop ffmpeg and delete the temporary files.
 
-Код релея: `server/relay.mjs` (общий обработчик `/api/*` и `/hls/*`), `server/index.mjs` (standalone-сервер, раздаёт `dist/` + релей на одном порту).
+Relay code: `server/relay.mjs` (shared handler for `/api/*` and `/hls/*`), `server/index.mjs` (standalone server serving `dist/` + relay on a single port).
 
-## Запуск в Docker (рекомендуется)
+## Running in Docker (recommended)
 
-Образ самодостаточный: внутри Node 24, собранный фронтенд (`dist/`), релей и **ffmpeg** — на хосте ничего доустанавливать не нужно. Dockerfile multi-stage: сборка на `node:24-alpine`, runtime на `node:24-alpine` + пакет `ffmpeg`.
+The image is self-contained: it includes Node 24, the built frontend (`dist/`), the relay and **ffmpeg** — nothing extra needs to be installed on the host. The Dockerfile is multi-stage: build on `node:24-alpine`, runtime on `node:24-alpine` + the `ffmpeg` package.
 
 ```bash
-docker compose up -d --build   # собрать образ и запустить → http://localhost:3000
-docker compose logs -f app     # логи
-docker compose down            # остановить и удалить контейнер
+docker compose up -d --build   # build the image and start → http://localhost:3000
+docker compose logs -f app     # logs
+docker compose down            # stop and remove the container
 ```
 
-- Порт публикуется как `3000:3000` (меняется в `docker-compose.yml`), переменные релея (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS` и др.) задаются там же в `environment`.
-- Камеры в локальной сети указываются по их IP (`rtsp://192.168.1.64:554/...`). RTSP-источник, запущенный на самом хосте, доступен из контейнера как `rtsp://host.docker.internal:8554/...` (проброшено через `extra_hosts`).
-- Внутри контейнера сервер слушает `0.0.0.0:3000` (`HOST`/`PORT`), снаружи порт доступен на `http://localhost:3000`.
+- The port is published as `3000:3000` (change it in `docker-compose.yml`); relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, etc.) are set there in `environment`.
+- Cameras on the local network are addressed by their IP (`rtsp://192.168.1.64:554/...`). An RTSP source running on the host itself is available from the container as `rtsp://host.docker.internal:8554/...` (mapped via `extra_hosts`).
+- Inside the container the server listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the port is available at `http://localhost:3000`.
 
-## Локальный запуск без Docker
+## Running locally without Docker
 
-Нужны Node.js 22.22.2+ / 24.15+ и `ffmpeg` с `ffprobe` в `PATH` (пути можно переопределить переменными `FFMPEG_PATH` и `FFPROBE_PATH`).
+Requires Node.js 22.22.2+ / 24.15+ and `ffmpeg` with `ffprobe` in `PATH` (paths can be overridden with `FFMPEG_PATH` and `FFPROBE_PATH`).
 
 ```bash
-pnpm install      # установка зависимостей
-pnpm dev          # dev-сервер на http://localhost:3333 (релей /api и /hls встроен)
-pnpm build        # production-сборка в dist/
-pnpm preview      # предпросмотр dist/ (релей тоже встроен)
-pnpm start        # standalone: dist/ + релей на http://127.0.0.1:3000
-pnpm sync-version # пересобрать src/generated/app-version.ts из package.json и CHANGELOG.md
-pnpm typecheck    # проверка типов
+pnpm install      # install dependencies
+pnpm dev          # dev server at http://localhost:3333 (relay /api and /hls built in)
+pnpm build        # production build to dist/
+pnpm preview      # preview dist/ (relay also built in)
+pnpm start        # standalone: dist/ + relay at http://127.0.0.1:3000
+pnpm sync-version # regenerate src/generated/app-version.ts from package.json and CHANGELOG.md
+pnpm typecheck    # type check
 pnpm lint         # ESLint
 pnpm test         # Vitest
 ```
 
-## API релея
+## Relay API
 
-| Метод    | Путь                                            | Описание                                                                                                                                                                  |
-| -------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/streams`                                  | `{ "url": "rtsp://...", "quality": "low\|middle\|high", "audio": "on\|off" }` → `{ id, hlsUrl, transport, quality, video, audio, format, stats, status }` или `{ error }` |
-| `GET`    | `/api/streams/:id`                              | состояние потока и свежая статистика (`stats.bitrate` в бит/с); `404`, если поток остановлен                                                                              |
-| `DELETE` | `/api/streams/:id`                              | остановить поток и удалить временные файлы                                                                                                                                |
-| `GET`    | `/api/streams`                                  | список активных потоков                                                                                                                                                   |
-| `GET`    | `/api/health`                                   | `{ ok: true, streams: N }`                                                                                                                                                |
-| `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS-плейлист и сегменты                                                                                                                                                   |
+| Method   | Path                                            | Description                                                                                                                                                              |
+| -------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/api/streams`                                  | `{ "url": "rtsp://...", "quality": "low\|middle\|high", "audio": "on\|off" }` → `{ id, hlsUrl, transport, quality, video, audio, format, stats, status }` or `{ error }` |
+| `GET`    | `/api/streams/:id`                              | stream state and fresh stats (`stats.bitrate` in bit/s); `404` if the stream has stopped                                                                                 |
+| `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                               |
+| `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                   |
+| `GET`    | `/api/health`                                   | `{ ok: true, streams: N }`                                                                                                                                               |
+| `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                |
 
-Настройки через переменные окружения: `PORT` (по умолчанию `3000`), `HOST` (`127.0.0.1`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`).
+Environment variables: `PORT` (default `3000`), `HOST` (`127.0.0.1`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`).
 
-## Структура
+## Project structure
 
 ```
 server/
-  relay.mjs         релей RTSP → HLS (middleware + API)
-  index.mjs         standalone-сервер: dist/ + релей
+  relay.mjs         RTSP → HLS relay (middleware + API)
+  index.mjs         standalone server: dist/ + relay
 scripts/
-  sync-version.mjs  генерация src/generated/app-version.ts из package.json и CHANGELOG.md
-locales/            переводы (en, ru) — подхватываются автоматически
-public/             статика (favicon, иконки PWA, шрифты)
+  sync-version.mjs  generates src/generated/app-version.ts from package.json and CHANGELOG.md
+locales/            translations (en) — loaded automatically
+public/             static assets (favicon, PWA icons, fonts)
 src/
-  App.vue           корневой компонент, <head> через useHead
-  main.ts           точка входа (ViteSSG + установка модулей)
-  components/       компоненты, автоимпортируются
-  composables/      композаблы, автоимпортируются (dark.ts — тёмная тема, useStreamPlayer.ts — воспроизведение потока)
-  generated/        app-version.ts — автогенерируемые APP_VERSION и CHANGELOG (не редактировать вручную)
-  layouts/          default.vue (шапка: Rtsp-lab + версия, меню, RouterView) и 404.vue
-  modules/          модули приложения (i18n, pinia, nprogress, pwa)
-  pages/            файловый роутинг: index.vue (Main, /), editor.vue (Editor, /editor),
+  App.vue           root component, <head> via useHead
+  main.ts           entry point (ViteSSG + module installation)
+  components/       components, auto-imported
+  composables/      composables, auto-imported (dark.ts — dark theme, useStreamPlayer.ts — stream playback)
+  generated/        app-version.ts — auto-generated APP_VERSION and CHANGELOG (do not edit manually)
+  layouts/          default.vue (header: Rtsp-lab + version, menu, RouterView) and 404.vue
+  modules/          app modules (i18n, pinia, nprogress, pwa)
+  pages/            file-based routing: index.vue (Main, /), editor.vue (Editor, /editor),
                     config.vue (Config, /config), about.vue (About, /about), options.vue (Options, /options),
                     versions.vue (Versions, /versions), [...all].vue — 404
-  stores/           Pinia-сторы, автоимпортируются (storage.ts — хранилище потоков в localStorage)
-  styles/           глобальные стили
+  stores/           Pinia stores, auto-imported (storage.ts — stream storage in localStorage)
+  styles/           global styles
 ```
 
-## Сборка и nginx
+## Build and nginx
 
-Вариант 1 — всё через Node-сервер (`pnpm build && pnpm start`):
+Option 1 — everything through the Node server (`pnpm build && pnpm start`):
 
 ```nginx
 server {
@@ -191,7 +191,7 @@ server {
 }
 ```
 
-Вариант 2 — статику отдаёт nginx, а к Node-серверу уходят только `/api` и `/hls` (сервер при этом всё равно нужно запустить: `pnpm start`):
+Option 2 — nginx serves static files, and only `/api` and `/hls` go to the Node server (the server still needs to be started: `pnpm start`):
 
 ```nginx
 server {
@@ -215,4 +215,4 @@ server {
 }
 ```
 
-Если сайт должен открываться из подкаталога (например, `http://localhost/rtsp-lab/`), задайте `base: '/rtsp-lab/'` в `vite.config.ts` и пересоберите проект (пути `/api` и `/hls` на странице относительные и продолжат работать).
+If the site should be served from a subdirectory (for example, `http://localhost/rtsp-lab/`), set `base: '/rtsp-lab/'` in `vite.config.ts` and rebuild the project (the `/api` and `/hls` paths on the page are relative and will keep working).

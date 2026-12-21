@@ -17,5 +17,5 @@ services:
       # STREAM_IDLE_TIMEOUT_MS: 60000
       # MAX_STREAMS: 6
     extra_hosts:
-      # RTSP-источники на самом хосте доступны из контейнера как rtsp://host.docker.internal:8554/...
+      # RTSP sources on the host itself are reachable from the container as rtsp://host.docker.internal:8554/...
       - 'host.docker.internal:host-gateway'
