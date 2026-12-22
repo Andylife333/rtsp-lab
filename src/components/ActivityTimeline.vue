@@ -358,14 +358,14 @@ function onCanvasMove(event: MouseEvent) {
 
   const audioValue = audioBySecond.value.get(sec)
   let audioText = 'no data'
-  if (audioStatus.value === 'disabled') {
+  if (audioValue !== undefined) {
+    audioText = `${audioValue.toFixed(1)}% (${scoreToDb(audioValue)} dB) · ${audioValue >= soundThreshold.value ? 'sound' : 'below threshold'}`
+  }
+  else if (audioStatus.value === 'disabled') {
     audioText = 'audio off'
   }
   else if (audioStatus.value === 'none') {
     audioText = 'no audio'
-  }
-  else if (audioValue !== undefined) {
-    audioText = `${audioValue.toFixed(1)}% (${scoreToDb(audioValue)} dB) · ${audioValue >= soundThreshold.value ? 'sound' : 'below threshold'}`
   }
 
   const wr = wrapper.getBoundingClientRect()

@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.6.3] - 2026-12-22
+
+### Fixed
+
+- Turning audio off in Editor no longer erases the previously recorded sound history: the relay stops audio analysis (`audioStatus: "disabled"`, video-only monitor, no new sound points) but keeps the stored audio points in SQLite. On Main the Sound row continues to show past sound activity, and tooltips display its values for past seconds ("audio off" only for seconds without recorded sound).
+
 ## [1.6.2] - 2026-12-22
 
 ### Fixed
@@ -185,6 +191,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.6.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.0

@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.6.2'
+export const APP_VERSION = '1.6.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.3',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Turning audio off in Editor no longer erases the previously recorded sound history: the relay stops audio analysis (audioStatus: "disabled", video-only monitor, no new sound points) but keeps the stored audio points in SQLite. On Main the Sound row continues to show past sound activity, and tooltips display its values for past seconds ("audio off" only for seconds without recorded sound).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.6.2',
     date: '2026-12-22',

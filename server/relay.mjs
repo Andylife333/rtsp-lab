@@ -869,22 +869,6 @@ function stopMonitor(key) {
   monitors.delete(key)
 }
 
-function clearSourceAudio(sourceId) {
-  for (const [key, row] of [...pendingActivity.entries()]) {
-    if (row.sourceId !== sourceId)
-      continue
-    row.audio = null
-    if (row.video === null)
-      pendingActivity.delete(key)
-  }
-  try {
-    dbStatements?.clearSourceAudio.run(sourceId)
-  }
-  catch (err) {
-    console.error('[activity] failed to clear audio history:', err.message)
-  }
-}
-
 function deleteSourceData(sourceId) {
   for (const [key, row] of [...pendingActivity.entries()]) {
     if (row.sourceId === sourceId)
@@ -954,8 +938,6 @@ function syncMonitors(entries) {
   for (const entry of limited) {
     const id = activityKey(entry.source)
     dbStatements.upsertSource.run(id, entry.source, entry.audio ? 1 : 0, now, now)
-    if (!entry.audio)
-      clearSourceAudio(id)
     ensureMonitor(entry)
   }
 }
@@ -1025,7 +1007,6 @@ function prepareDbStatements() {
     deleteSource: db.prepare('DELETE FROM sources WHERE id = ?'),
     deleteSourceActivity: db.prepare('DELETE FROM activity WHERE source_id = ?'),
     deleteSourceEvents: db.prepare('DELETE FROM events WHERE source_id = ?'),
-    clearSourceAudio: db.prepare('UPDATE activity SET audio = NULL WHERE source_id = ?'),
     upsertActivity: db.prepare(`
       INSERT INTO activity (source_id, ts, video, audio)
       VALUES (?, ?, ?, ?)
