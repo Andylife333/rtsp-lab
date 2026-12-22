@@ -36,21 +36,16 @@ const pxPerMinute = ref(DEFAULT_PX_PER_MINUTE)
 const canvasWidth = computed(() => MINUTES_PER_DAY * pxPerMinute.value)
 
 const scrollEl = ref<HTMLElement | null>(null)
-const scrollTrackEl = ref<HTMLElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 const overviewCanvasEl = ref<HTMLCanvasElement | null>(null)
 const wrapperEl = ref<HTMLElement | null>(null)
-const scrollMetrics = ref({ thumbWidthPct: 100, thumbLeftPct: 0 })
 const overviewMetrics = ref({ leftPct: 0, widthPct: 100 })
-const canScroll = ref(false)
-const scrollbarDragging = ref(false)
 
 const hover = ref({ visible: false, x: 0, y: 0, time: '', videoText: '', audioText: '' })
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let requestId = 0
-let scrollbarDrag: { startX: number, startLeft: number } | null = null
 let contentDrag: { startX: number, startLeft: number, moved: boolean } | null = null
 let overviewDrag = false
 let zoomFrame: number | null = null
@@ -281,26 +276,10 @@ function updateScrollMetrics() {
   const el = scrollEl.value
   if (!el)
     return
-  const max = el.scrollWidth - el.clientWidth
-  canScroll.value = max > 0
   const sw = el.scrollWidth || 1
   overviewMetrics.value = {
     leftPct: (el.scrollLeft / sw) * 100,
     widthPct: Math.min(100, (el.clientWidth / sw) * 100),
-  }
-  const track = scrollTrackEl.value
-  if (!track)
-    return
-  const trackWidth = track.clientWidth
-  if (max <= 0 || trackWidth <= 0) {
-    scrollMetrics.value = { thumbWidthPct: 100, thumbLeftPct: 0 }
-    return
-  }
-  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
-  const thumbLeft = (el.scrollLeft / max) * (trackWidth - thumbWidth)
-  scrollMetrics.value = {
-    thumbWidthPct: (thumbWidth / trackWidth) * 100,
-    thumbLeftPct: (thumbLeft / trackWidth) * 100,
   }
 }
 
@@ -364,74 +343,6 @@ function onWheel(event: WheelEvent) {
     return
   el.scrollLeft += delta
   followLive.value = false
-}
-
-function stopScrollbarDrag() {
-  scrollbarDrag = null
-  scrollbarDragging.value = false
-  window.removeEventListener('pointermove', onThumbPointerMove)
-  window.removeEventListener('pointerup', stopScrollbarDrag)
-  window.removeEventListener('pointercancel', stopScrollbarDrag)
-}
-
-function onThumbPointerMove(event: PointerEvent) {
-  if (!scrollbarDrag)
-    return
-  const el = scrollEl.value
-  const track = scrollTrackEl.value
-  if (!el || !track)
-    return
-  const max = el.scrollWidth - el.clientWidth
-  const trackWidth = track.clientWidth
-  if (max <= 0 || trackWidth <= 0)
-    return
-  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
-  const range = trackWidth - thumbWidth
-  if (range <= 0)
-    return
-  const dx = event.clientX - scrollbarDrag.startX
-  el.scrollLeft = Math.max(0, Math.min(max, scrollbarDrag.startLeft + (dx / range) * max))
-  updateScrollMetrics()
-}
-
-function startScrollbarDrag(event: PointerEvent) {
-  const el = scrollEl.value
-  if (!el || event.button !== 0)
-    return
-  followLive.value = false
-  scrollbarDrag = { startX: event.clientX, startLeft: el.scrollLeft }
-  scrollbarDragging.value = true
-  window.addEventListener('pointermove', onThumbPointerMove)
-  window.addEventListener('pointerup', stopScrollbarDrag)
-  window.addEventListener('pointercancel', stopScrollbarDrag)
-}
-
-function onThumbPointerDown(event: PointerEvent) {
-  event.preventDefault()
-  startScrollbarDrag(event)
-}
-
-function onTrackPointerDown(event: PointerEvent) {
-  if (event.button !== 0)
-    return
-  const el = scrollEl.value
-  const track = scrollTrackEl.value
-  if (!el || !track)
-    return
-  const max = el.scrollWidth - el.clientWidth
-  const trackWidth = track.clientWidth
-  if (max <= 0 || trackWidth <= 0)
-    return
-  followLive.value = false
-  const rect = track.getBoundingClientRect()
-  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
-  const range = trackWidth - thumbWidth
-  if (range <= 0)
-    return
-  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-  el.scrollLeft = Math.max(0, Math.min(max, ((ratio * trackWidth) - thumbWidth / 2) / range * max))
-  updateScrollMetrics()
-  startScrollbarDrag(event)
 }
 
 function onContentPointerDown(event: PointerEvent) {
@@ -641,7 +552,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   requestId++
-  stopScrollbarDrag()
   stopOverviewDrag()
   if (zoomFrame !== null) {
     cancelAnimationFrame(zoomFrame)
@@ -687,26 +597,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-2">
-      <div
-        ref="scrollTrackEl"
-        class="relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-gray-500/15"
-        @pointerdown="onTrackPointerDown"
-      >
-        <div
-          class="absolute top-0 h-full cursor-grab rounded-full active:cursor-grabbing"
-          :class="scrollbarDragging ? 'bg-teal-600/80' : 'bg-gray-400/70 hover:bg-gray-400'"
-          :style="{
-            left: `${scrollMetrics.thumbLeftPct}%`,
-            width: `${scrollMetrics.thumbWidthPct}%`,
-            opacity: canScroll ? 1 : 0.45,
-          }"
-          @pointerdown.stop.prevent="onThumbPointerDown"
-        />
-      </div>
-    </div>
-
-    <div class="relative mt-1">
+    <div class="relative mt-2">
       <div
         ref="scrollEl"
         class="timeline-scroll w-full cursor-grab select-none overflow-x-auto overflow-y-hidden active:cursor-grabbing"

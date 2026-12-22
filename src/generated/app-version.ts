@@ -12,9 +12,25 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.8.1'
+export const APP_VERSION = '1.8.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.8.2',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Activity timeline: removed the custom scrollbar above the timeline (scrolling remains via mouse wheel, drag on the timeline and the day overview strip).',
+          '/versions: shows only the latest 10 releases; a link "Older versions on GitHub →" opens the GitHub releases page when there are more.',
+          '/editor: added the hint "Select a stream to edit" after the Streams header when the list is not empty and no stream is open.',
+          '/about: added Author: Andylife at the bottom as a link to Telegram @Andysmoon (https://t.me/Andysmoon).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.8.1',
     date: '2026-12-22',

@@ -5,6 +5,10 @@ defineOptions({
   name: 'VersionsPage',
 })
 
+const VISIBLE_RELEASES = 10
+const visibleReleases = CHANGELOG.slice(0, VISIBLE_RELEASES)
+const hasOlderReleases = CHANGELOG.length > VISIBLE_RELEASES
+
 function formatDate(date: string | null) {
   if (!date)
     return ''
@@ -44,9 +48,9 @@ useHead({
       </div>
     </section>
 
-    <div v-if="CHANGELOG.length" class="mt-5 space-y-4">
+    <div v-if="visibleReleases.length" class="mt-5 space-y-4">
       <article
-        v-for="release in CHANGELOG"
+        v-for="release in visibleReleases"
         :key="release.version"
         class="border border-gray-200 rounded p-5 dark:border-gray-700"
       >
@@ -82,6 +86,15 @@ useHead({
 
     <p v-else class="mt-5 text-sm text-gray-500 dark:text-gray-400">
       No releases yet.
+    </p>
+
+    <p v-if="hasOlderReleases" class="mt-4 text-center text-sm">
+      <a
+        href="https://github.com/Andylife333/rtsp-lab/releases"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-teal-600 dark:text-teal-400 hover:underline"
+      >Older versions on GitHub →</a>
     </p>
   </div>
 </template>

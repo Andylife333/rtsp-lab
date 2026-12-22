@@ -545,6 +545,10 @@ const infoRows = computed(() => {
         </button>
       </div>
 
+      <p v-if="streams.length && editingIndex === null" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        Select a stream to edit
+      </p>
+
       <ul v-if="streams.length" class="mt-3 space-y-1">
         <li v-for="(item, index) in streams" :key="index">
           <div

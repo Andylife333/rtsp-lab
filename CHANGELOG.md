@@ -4,6 +4,15 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.8.2] - 2026-12-22
+
+### Changed
+
+- Activity timeline: removed the custom scrollbar above the timeline (scrolling remains via mouse wheel, drag on the timeline and the day overview strip).
+- `/versions`: shows only the latest 10 releases; a link "Older versions on GitHub →" opens the GitHub releases page when there are more.
+- `/editor`: added the hint "Select a stream to edit" after the Streams header when the list is not empty and no stream is open.
+- `/about`: added `Author: Andylife` at the bottom as a link to Telegram `@Andysmoon` (https://t.me/Andysmoon).
+
 ## [1.8.1] - 2026-12-22
 
 ### Changed
@@ -238,6 +247,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.8.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.2
 [1.8.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.1
 [1.8.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.0
 [1.7.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.2

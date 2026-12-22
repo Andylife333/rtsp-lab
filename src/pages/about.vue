@@ -53,7 +53,15 @@ useHead({
         target="_blank"
         rel="noopener noreferrer"
         class="text-teal-600 dark:text-teal-400 hover:underline"
-      >Source code on GitHub</a>
+      >Source code on GitHub</a> ·
+      Author:
+      <a
+        href="https://t.me/Andysmoon"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="@Andysmoon"
+        class="text-teal-600 dark:text-teal-400 hover:underline"
+      >Andylife</a>
     </p>
   </div>
 </template>

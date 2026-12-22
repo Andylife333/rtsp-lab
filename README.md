@@ -10,8 +10,8 @@ Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Edi
 
 - `CHANGELOG.md` follows Keep a Changelog; the project version is SemVer in `package.json` (`1.0.0` → `1.1.0` → …), releases correspond to `vX.Y.Z` tags and GitHub Releases.
 - `scripts/sync-version.mjs` reads `package.json` and `CHANGELOG.md` and generates `src/generated/app-version.ts` (`APP_VERSION`, `CHANGELOG`); it runs before `pnpm dev` and `pnpm build`, and manually via `pnpm sync-version`. If `CHANGELOG.md` has no section for the current version from `package.json`, the script exits with an error.
-- The `/versions` page shows the current version, author, date and a feed of releases with sections and change lists (a "current" badge on the active version).
-- The `/about` page is a short overview of the app.
+- The `/versions` page shows the current version, author, date and a feed of the latest **10** releases with sections and change lists (a "current" badge on the active version); if there are older releases, a link "Older versions on GitHub →" leads to the GitHub releases page.
+- The `/about` page is a short overview of the app, with the author link (`Author: Andylife`) pointing to Telegram `@Andysmoon`.
 
 ## Main (`src/pages/index.vue`)
 
@@ -27,9 +27,9 @@ The home page shows the streams from storage (as edited in Editor) as a **horizo
 Below the slider is the **activity timeline** (`src/components/ActivityTimeline.vue`) with two synchronized heatmap rows — **Video** (frame change) and **Audio** (audio level):
 
 - the timeline covers the **whole current day** (00:00–24:00 local time) with one aggregated score per minute (maximum within the minute), an hourly time axis and a "now" marker;
-- the strips and the scrollbar span the full width of the panel; the `Video` / `Audio` labels are overlaid on the left edge, and the heatmaps continue underneath them;
-- the `low … high` color legend sits in the panel header above the scrollbar, next to a `?` help icon whose tooltip describes zooming, scrolling and the current video/audio thresholds;
-- horizontal scrolling with the draggable scrollbar above the strips, mouse wheel or grab-and-drag on the timeline itself; **Ctrl + mouse wheel** zooms the time scale (0.5–16 px/min, default 2) while keeping the time under the cursor in place, with adaptive axis ticks; hover tooltip with time, video activity and audio level (percent and dB);
+- the strips span the full width of the panel; the `Video` / `Audio` labels are overlaid on the left edge, and the heatmaps continue underneath them;
+- the `low … high` color legend sits in the panel header above the timeline, next to a `?` help icon whose tooltip describes zooming, scrolling and the current video/audio thresholds;
+- horizontal scrolling with the mouse wheel or grab-and-drag on the timeline itself (no separate scrollbar); **Ctrl + mouse wheel** zooms the time scale (0.5–8 px/min, default 2) while keeping the time under the cursor in place, with adaptive axis ticks; hover tooltip with time, video activity and audio level (percent and dB);
 - colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, audio scores at or above `soundThreshold` as sound;
 - the view follows the current time automatically until you scroll away;
 - below the timeline is a thin **day overview strip** spanning 100% of the width: a compressed whole-day heatmap combining video and audio activity, with a viewport window showing which part of the day is visible. Click or drag on the overview to scroll the main timeline;
