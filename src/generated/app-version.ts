@@ -12,9 +12,31 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.6.4'
+export const APP_VERSION = '1.7.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.7.0',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Whole-day activity timeline on Main: the timeline now covers the current local day (00:00–24:00) instead of the 5m / 15m / 60m windows; the data is aggregated per minute (maximum score within each minute) and drawn with an hourly time axis and "now" marker. The window switcher was removed; the timeline auto-follows the current time and the Now → button returns to it after scrolling.',
+          'Day overview strip: a thin 100%-width bar below the timeline shows the whole day compressed, colored by combined video + audio activity gradient, with a viewport window indicating the visible part of the day. Click or drag on the overview scrolls the main timeline.',
+          'Activity API range queries: POST /api/activity accepts { source, from, to, bucket } and returns per-bucket maximum scores (SQLite grouped query, up to 32 days range); the legacy { source, window } mode is still supported.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Renamed the Sound row, tooltip and footer label on Main to Audio.',
+          'Timeline polling is now every 5 seconds (day range aggregated per minute).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.6.4',
     date: '2026-12-22',

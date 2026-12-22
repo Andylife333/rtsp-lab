@@ -1074,6 +1074,15 @@ function prepareDbStatements() {
         audio = COALESCE(excluded.audio, activity.audio)
     `),
     selectActivity: db.prepare('SELECT ts, video, audio FROM activity WHERE source_id = ? AND ts >= ? ORDER BY ts'),
+    selectActivityBuckets: db.prepare(`
+      SELECT CAST((ts - ?) / ? AS INTEGER) * ? + ? AS bucket_ts,
+             MAX(video) AS video,
+             MAX(audio) AS audio
+      FROM activity
+      WHERE source_id = ? AND ts >= ? AND ts < ?
+      GROUP BY bucket_ts
+      ORDER BY bucket_ts
+    `),
     purgeActivity: db.prepare('DELETE FROM activity WHERE ts < ?'),
     purgeEvents: db.prepare('DELETE FROM events WHERE ts < ?'),
     getConfig: db.prepare('SELECT data, updated_at FROM config WHERE id = 1'),
@@ -1324,29 +1333,57 @@ async function applyMonitorConfig(rawSources) {
   }
 }
 
-function getMonitorActivity(rawSource, rawWindow) {
+function getMonitorActivity(rawSource, query = {}) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
-  const windowSeconds = Math.min(ACTIVITY_MAX_WINDOW_MS / 1000, Math.max(60, Number(rawWindow) || 900))
   const now = Date.now()
+  const rawFrom = Number(query?.from)
+  const rawTo = Number(query?.to)
+  const hasRange = Number.isFinite(rawFrom) && Number.isFinite(rawTo) && rawTo > rawFrom
+  const MAX_RANGE_MS = 32 * 24 * 60 * 60 * 1000
+  let from
+  let to
+  let bucketSeconds
+  if (hasRange) {
+    from = Math.max(0, rawFrom)
+    to = Math.min(rawTo, from + MAX_RANGE_MS)
+    bucketSeconds = Math.min(3600, Math.max(1, Math.floor(Number(query?.bucket) || 60)))
+  }
+  else {
+    const windowSeconds = Math.min(ACTIVITY_MAX_WINDOW_MS / 1000, Math.max(60, Number(query?.window) || 900))
+    from = now - windowSeconds * 1000
+    to = now + 1
+  }
   const monitor = source ? monitors.get(activityKey(source)) : null
   if (!monitor) {
-    return { source, status: 'inactive', audioStatus: 'inactive', window: windowSeconds, now, points: [], audio: [] }
+    return {
+      source,
+      status: 'inactive',
+      audioStatus: 'inactive',
+      bucket: bucketSeconds,
+      from,
+      to,
+      now,
+      points: [],
+      audio: [],
+    }
   }
   flushActivity()
-  const from = now - windowSeconds * 1000
-  const rows = dbStatements.selectActivity.all(monitor.key, from)
+  const rows = bucketSeconds
+    ? dbStatements.selectActivityBuckets.all(from, bucketSeconds * 1000, bucketSeconds * 1000, from, monitor.key, from, to)
+    : dbStatements.selectActivity.all(monitor.key, from)
   const points = []
   const audio = []
   let updatedAt
   let audioUpdatedAt
   for (const row of rows) {
+    const ts = bucketSeconds ? row.bucket_ts : row.ts
     if (row.video !== null && row.video !== undefined) {
-      points.push([row.ts, row.video])
-      updatedAt = row.ts
+      points.push([ts, row.video])
+      updatedAt = ts
     }
     if (row.audio !== null && row.audio !== undefined) {
-      audio.push([row.ts, row.audio])
-      audioUpdatedAt = row.ts
+      audio.push([ts, row.audio])
+      audioUpdatedAt = ts
     }
   }
   const audioStatus = !monitor.audioEnabled
@@ -1358,7 +1395,9 @@ function getMonitorActivity(rawSource, rawWindow) {
     error: monitor.error || undefined,
     audioStatus,
     audioEnabled: monitor.audioEnabled,
-    window: windowSeconds,
+    bucket: bucketSeconds,
+    from,
+    to,
     now,
     updatedAt,
     audioUpdatedAt,
@@ -1521,7 +1560,7 @@ export async function handleRelayRequest(req, res) {
   if (pathname === '/api/activity' && method === 'POST') {
     const body = await readJsonBody(req)
     await monitorReady
-    sendJson(res, 200, getMonitorActivity(body?.source, body?.window))
+    sendJson(res, 200, getMonitorActivity(body?.source, body))
     return true
   }
 

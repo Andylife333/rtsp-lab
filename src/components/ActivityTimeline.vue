@@ -7,17 +7,20 @@ const props = defineProps<{
   source: string
 }>()
 
-const WINDOW_OPTIONS = [5, 15, 60] as const
-const PX_PER_SECOND = 2
+const PX_PER_MINUTE = 2
+const MINUTES_PER_DAY = 24 * 60
+const DAY_MS = 24 * 60 * 60 * 1000
+const CANVAS_WIDTH = MINUTES_PER_DAY * PX_PER_MINUTE
 const HEAT_HEIGHT = 48
 const ROW_GAP = 6
 const AUDIO_Y = HEAT_HEIGHT + ROW_GAP
 const AXIS_HEIGHT = 22
 const CANVAS_HEIGHT = HEAT_HEIGHT + ROW_GAP + HEAT_HEIGHT + AXIS_HEIGHT
+const OVERVIEW_HEIGHT = 10
+const POLL_MS = 5000
 
 const store = useStorageStore()
 
-const windowMinutes = ref<number>(15)
 const points = ref<Array<[number, number]>>([])
 const audioPoints = ref<Array<[number, number]>>([])
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'error'>('inactive')
@@ -25,12 +28,15 @@ const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none'
 const monitorError = ref('')
 const serverOffset = ref(0)
 const followLive = ref(true)
+const dayStart = ref(startOfDay())
 
 const scrollEl = ref<HTMLElement | null>(null)
 const scrollTrackEl = ref<HTMLElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
+const overviewCanvasEl = ref<HTMLCanvasElement | null>(null)
 const wrapperEl = ref<HTMLElement | null>(null)
 const scrollMetrics = ref({ thumbWidthPct: 100, thumbLeftPct: 0 })
+const overviewMetrics = ref({ leftPct: 0, widthPct: 100 })
 const canScroll = ref(false)
 const scrollbarDragging = ref(false)
 
@@ -41,21 +47,30 @@ let tickTimer: ReturnType<typeof setInterval> | null = null
 let requestId = 0
 let scrollbarDrag: { startX: number, startLeft: number } | null = null
 let contentDrag: { startX: number, startLeft: number, moved: boolean } | null = null
+let overviewDrag = false
 
 const threshold = computed(() => store.data.sensitivity)
 const soundThreshold = computed(() => store.data.soundThreshold)
-const windowSeconds = computed(() => windowMinutes.value * 60)
-const canvasWidth = computed(() => windowSeconds.value * PX_PER_SECOND)
+const dayEnd = computed(() => dayStart.value + DAY_MS)
 
-function toSecondsMap(list: Array<[number, number]>) {
+function startOfDay() {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+function toMinuteMap(list: Array<[number, number]>) {
   const map = new Map<number, number>()
-  for (const [t, v] of list)
-    map.set(Math.floor(t / 1000), v)
+  for (const [t, v] of list) {
+    const index = Math.floor((t - dayStart.value) / 60000)
+    if (index >= 0 && index < MINUTES_PER_DAY)
+      map.set(index, v)
+  }
   return map
 }
 
-const videoBySecond = computed(() => toSecondsMap(points.value))
-const audioBySecond = computed(() => toSecondsMap(audioPoints.value))
+const videoByMinute = computed(() => toMinuteMap(points.value))
+const audioByMinute = computed(() => toMinuteMap(audioPoints.value))
 
 const statusLabel = computed(() => {
   switch (monitorStatus.value) {
@@ -82,7 +97,7 @@ const audioLabelTitle = computed(() => {
     case 'inactive': return 'Audio monitor is not active'
     case 'error': return 'Audio monitor offline'
     case 'connecting': return 'Connecting to audio…'
-    default: return 'Sound level'
+    default: return 'Audio level'
   }
 })
 
@@ -95,12 +110,83 @@ function heatColor(score: number, limit: number, baseHue: number) {
   return `hsl(${hue.toFixed(1)}, 78%, ${light.toFixed(1)}%)`
 }
 
+function overviewColor(ratio: number) {
+  if (ratio >= 1)
+    return 'hsl(0, 85%, 56%)'
+  const t = Math.min(1, Math.max(0, ratio))
+  const hue = 190 - 140 * t
+  const light = 30 + 24 * t
+  return `hsl(${hue.toFixed(1)}, 78%, ${light.toFixed(1)}%)`
+}
+
 function scoreToDb(score: number) {
   return Math.round((score / 100) * 60 - 60)
 }
 
-function nowSeconds() {
-  return Math.floor((Date.now() + serverOffset.value) / 1000)
+function nowMs() {
+  return Date.now() + serverOffset.value
+}
+
+function pad2(value: number) {
+  return String(value).padStart(2, '0')
+}
+
+function drawOverview() {
+  const canvas = overviewCanvasEl.value
+  if (!canvas)
+    return
+  const dpr = window.devicePixelRatio || 1
+  const cssW = canvas.clientWidth
+  const cssH = OVERVIEW_HEIGHT
+  if (!cssW)
+    return
+  const pixelW = Math.max(1, Math.round(cssW * dpr))
+  const pixelH = Math.max(1, Math.round(cssH * dpr))
+  if (canvas.width !== pixelW || canvas.height !== pixelH) {
+    canvas.width = pixelW
+    canvas.height = pixelH
+  }
+  const ctx = canvas.getContext('2d')
+  if (!ctx)
+    return
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, cssW, cssH)
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.12)'
+  ctx.fillRect(0, 0, cssW, cssH)
+
+  const videoMap = videoByMinute.value
+  const audioMap = audioByMinute.value
+  const videoLimit = Math.max(1, threshold.value)
+  const audioLimit = Math.max(1, soundThreshold.value)
+  const ratios = new Float32Array(MINUTES_PER_DAY)
+  const hasData = new Uint8Array(MINUTES_PER_DAY)
+  for (let i = 0; i < MINUTES_PER_DAY; i++) {
+    let ratio = -1
+    const videoValue = videoMap.get(i)
+    if (videoValue !== undefined)
+      ratio = Math.max(ratio, videoValue / videoLimit)
+    const audioValue = audioMap.get(i)
+    if (audioValue !== undefined)
+      ratio = Math.max(ratio, audioValue / audioLimit)
+    if (ratio >= 0) {
+      hasData[i] = 1
+      ratios[i] = Math.min(2, ratio)
+    }
+  }
+
+  for (let x = 0; x < cssW; x++) {
+    const m0 = Math.floor(x / cssW * MINUTES_PER_DAY)
+    const m1 = Math.min(MINUTES_PER_DAY, Math.max(m0 + 1, Math.ceil((x + 1) / cssW * MINUTES_PER_DAY)))
+    let best = -1
+    for (let m = m0; m < m1; m++) {
+      if (hasData[m] && ratios[m] > best)
+        best = ratios[m]
+    }
+    if (best < 0)
+      continue
+    ctx.fillStyle = overviewColor(best)
+    ctx.fillRect(x, 0, 1, cssH)
+  }
 }
 
 function draw() {
@@ -108,7 +194,7 @@ function draw() {
   if (!canvas)
     return
   const dpr = window.devicePixelRatio || 1
-  const cssW = canvasWidth.value
+  const cssW = CANVAS_WIDTH
   const cssH = CANVAS_HEIGHT
   const pixelW = Math.round(cssW * dpr)
   const pixelH = Math.round(cssH * dpr)
@@ -122,66 +208,71 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, cssW, cssH)
 
-  const totalSec = windowSeconds.value
-  const now = nowSeconds()
-  const startSec = now - totalSec
-  const videoMap = videoBySecond.value
-  const audioMap = audioBySecond.value
+  const videoMap = videoByMinute.value
+  const audioMap = audioByMinute.value
   const videoLimit = threshold.value
   const soundLimit = soundThreshold.value
 
-  // Missing seconds: subtle neutral background for both strips
   ctx.fillStyle = 'rgba(148, 163, 184, 0.10)'
   ctx.fillRect(0, 0, cssW, HEAT_HEIGHT)
   ctx.fillRect(0, AUDIO_Y, cssW, HEAT_HEIGHT)
 
-  for (let i = 0; i < totalSec; i++) {
-    const sec = startSec + i
-    const x = i * PX_PER_SECOND
-    const videoValue = videoMap.get(sec)
+  for (let i = 0; i < MINUTES_PER_DAY; i++) {
+    const x = i * PX_PER_MINUTE
+    const videoValue = videoMap.get(i)
     if (videoValue !== undefined) {
       ctx.fillStyle = heatColor(videoValue, videoLimit, 190)
-      ctx.fillRect(x, 0, PX_PER_SECOND, HEAT_HEIGHT)
+      ctx.fillRect(x, 0, PX_PER_MINUTE, HEAT_HEIGHT)
     }
-    const audioValue = audioMap.get(sec)
+    const audioValue = audioMap.get(i)
     if (audioValue !== undefined) {
       ctx.fillStyle = heatColor(audioValue, soundLimit, 220)
-      ctx.fillRect(x, AUDIO_Y, PX_PER_SECOND, HEAT_HEIGHT)
+      ctx.fillRect(x, AUDIO_Y, PX_PER_MINUTE, HEAT_HEIGHT)
     }
   }
 
-  // Time axis
+  // Time axis: hourly ticks for the whole day
   const axisTop = AUDIO_Y + HEAT_HEIGHT
-  const tickInterval = windowMinutes.value === 5 ? 60 : windowMinutes.value === 15 ? 180 : 600
-  const firstTick = Math.ceil((startSec + 1) / tickInterval) * tickInterval
   ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'
   ctx.textBaseline = 'top'
-  for (let sec = firstTick; sec <= now; sec += tickInterval) {
-    const x = (sec - startSec) * PX_PER_SECOND
+  for (let h = 0; h < 24; h++) {
+    const x = h * 60 * PX_PER_MINUTE
     ctx.fillStyle = 'rgba(148, 163, 184, 0.3)'
     ctx.fillRect(x, axisTop, 1, 4)
-    const d = new Date(sec * 1000)
-    const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    const label = `${pad2(h)}:00`
     const w = ctx.measureText(label).width
     let tx = x + 4
     if (tx + w > cssW)
-      tx = Math.max(2, x - w - 4)
+      tx = cssW - w - 4
     ctx.fillStyle = 'rgba(156, 163, 175, 0.9)'
     ctx.fillText(label, tx, axisTop + 7)
   }
 
   // "Now" marker
-  ctx.fillStyle = 'rgba(20, 184, 166, 0.9)'
-  ctx.fillRect(cssW - 1, 0, 1, axisTop)
+  const now = nowMs()
+  if (now >= dayStart.value && now <= dayEnd.value) {
+    const nowX = Math.min(cssW - 1, Math.max(0, ((now - dayStart.value) / DAY_MS) * cssW))
+    ctx.fillStyle = 'rgba(20, 184, 166, 0.9)'
+    ctx.fillRect(nowX, 0, 1, axisTop)
+  }
+
+  drawOverview()
 }
 
 function updateScrollMetrics() {
   const el = scrollEl.value
-  const track = scrollTrackEl.value
-  if (!el || !track)
+  if (!el)
     return
   const max = el.scrollWidth - el.clientWidth
   canScroll.value = max > 0
+  const sw = el.scrollWidth || 1
+  overviewMetrics.value = {
+    leftPct: (el.scrollLeft / sw) * 100,
+    widthPct: Math.min(100, (el.clientWidth / sw) * 100),
+  }
+  const track = scrollTrackEl.value
+  if (!track)
+    return
   const trackWidth = track.clientWidth
   if (max <= 0 || trackWidth <= 0) {
     scrollMetrics.value = { thumbWidthPct: 100, thumbLeftPct: 0 }
@@ -195,19 +286,18 @@ function updateScrollMetrics() {
   }
 }
 
-function scrollToEnd() {
-  const el = scrollEl.value
-  if (el) {
-    el.scrollLeft = el.scrollWidth
-    updateScrollMetrics()
-  }
-}
-
-function onScroll() {
+function scrollToNow() {
   const el = scrollEl.value
   if (!el)
     return
-  followLive.value = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4
+  const ratio = Math.min(1, Math.max(0, (nowMs() - dayStart.value) / DAY_MS))
+  const nowX = ratio * el.scrollWidth
+  const max = el.scrollWidth - el.clientWidth
+  el.scrollLeft = Math.max(0, Math.min(max, nowX - el.clientWidth + 70))
+  updateScrollMetrics()
+}
+
+function onScroll() {
   updateScrollMetrics()
 }
 
@@ -216,7 +306,10 @@ function onWheel(event: WheelEvent) {
   if (!el || el.scrollWidth <= el.clientWidth)
     return
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+  if (!delta)
+    return
   el.scrollLeft += delta
+  followLive.value = false
 }
 
 function stopScrollbarDrag() {
@@ -251,6 +344,7 @@ function startScrollbarDrag(event: PointerEvent) {
   const el = scrollEl.value
   if (!el || event.button !== 0)
     return
+  followLive.value = false
   scrollbarDrag = { startX: event.clientX, startLeft: el.scrollLeft }
   scrollbarDragging.value = true
   window.addEventListener('pointermove', onThumbPointerMove)
@@ -274,6 +368,7 @@ function onTrackPointerDown(event: PointerEvent) {
   const trackWidth = track.clientWidth
   if (max <= 0 || trackWidth <= 0)
     return
+  followLive.value = false
   const rect = track.getBoundingClientRect()
   const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
   const range = trackWidth - thumbWidth
@@ -309,6 +404,7 @@ function onContentPointerMove(event: PointerEvent) {
     return
   contentDrag.moved = true
   hover.value.visible = false
+  followLive.value = false
   el.scrollLeft = contentDrag.startLeft - dx
 }
 
@@ -324,18 +420,47 @@ function onContentPointerUp(event: PointerEvent) {
   contentDrag = null
 }
 
-function jumpToNow() {
-  followLive.value = true
-  scrollToEnd()
-  fetchActivity()
+function scrollFromOverview(clientX: number) {
+  const canvas = overviewCanvasEl.value
+  const el = scrollEl.value
+  if (!canvas || !el)
+    return
+  const rect = canvas.getBoundingClientRect()
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+  const targetX = ratio * el.scrollWidth
+  const max = el.scrollWidth - el.clientWidth
+  el.scrollLeft = Math.max(0, Math.min(max, targetX - el.clientWidth / 2))
+  followLive.value = false
+  updateScrollMetrics()
 }
 
-function setWindow(minutes: number) {
-  if (windowMinutes.value === minutes)
+function onOverviewPointerMove(event: PointerEvent) {
+  if (overviewDrag)
+    scrollFromOverview(event.clientX)
+}
+
+function stopOverviewDrag() {
+  overviewDrag = false
+  window.removeEventListener('pointermove', onOverviewPointerMove)
+  window.removeEventListener('pointerup', stopOverviewDrag)
+  window.removeEventListener('pointercancel', stopOverviewDrag)
+}
+
+function onOverviewPointerDown(event: PointerEvent) {
+  if (event.button !== 0)
     return
-  windowMinutes.value = minutes
+  event.preventDefault()
+  overviewDrag = true
+  scrollFromOverview(event.clientX)
+  window.addEventListener('pointermove', onOverviewPointerMove)
+  window.addEventListener('pointerup', stopOverviewDrag)
+  window.addEventListener('pointercancel', stopOverviewDrag)
+}
+
+function jumpToNow() {
   followLive.value = true
-  hover.value.visible = false
+  scrollToNow()
+  fetchActivity()
 }
 
 function onCanvasMove(event: MouseEvent) {
@@ -344,19 +469,18 @@ function onCanvasMove(event: MouseEvent) {
   if (!canvas || !wrapper)
     return
   const rect = canvas.getBoundingClientRect()
-  const x = Math.max(0, Math.min(canvasWidth.value - 1, event.clientX - rect.left))
-  const index = Math.floor(x / PX_PER_SECOND)
-  const now = nowSeconds()
-  const sec = now - windowSeconds.value + index
-  const d = new Date(sec * 1000)
-  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+  const x = Math.max(0, Math.min(CANVAS_WIDTH - 1, event.clientX - rect.left))
+  const index = Math.floor(x / PX_PER_MINUTE)
+  const ts = dayStart.value + index * 60000
+  const d = new Date(ts)
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 
-  const videoValue = videoBySecond.value.get(sec)
+  const videoValue = videoByMinute.value.get(index)
   let videoText = 'no data'
   if (videoValue !== undefined)
     videoText = `${videoValue.toFixed(1)}% · ${videoValue >= threshold.value ? 'motion' : 'below threshold'}`
 
-  const audioValue = audioBySecond.value.get(sec)
+  const audioValue = audioByMinute.value.get(index)
   let audioText = 'no data'
   if (audioValue !== undefined) {
     audioText = `${audioValue.toFixed(1)}% (${scoreToDb(audioValue)} dB) · ${audioValue >= soundThreshold.value ? 'sound' : 'below threshold'}`
@@ -391,11 +515,17 @@ async function fetchActivity() {
     draw()
     return
   }
+  const today = startOfDay()
+  if (today !== dayStart.value) {
+    dayStart.value = today
+    points.value = []
+    audioPoints.value = []
+  }
   try {
     const res = await fetch('/api/activity', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, window: windowSeconds.value }),
+      body: JSON.stringify({ source, from: dayStart.value, to: dayEnd.value, bucket: 60 }),
     })
     if (!res.ok)
       throw new Error(`HTTP ${res.status}`)
@@ -418,7 +548,7 @@ async function fetchActivity() {
   }
   draw()
   if (followLive.value)
-    scrollToEnd()
+    scrollToNow()
   updateScrollMetrics()
 }
 
@@ -430,20 +560,17 @@ watch(() => props.source, () => {
   fetchActivity()
 })
 
-watch([windowMinutes, threshold, soundThreshold], async () => {
+watch([threshold, soundThreshold, dayStart], async () => {
   await nextTick()
   hover.value.visible = false
   draw()
-  if (followLive.value)
-    scrollToEnd()
   updateScrollMetrics()
-})
-
-watch(windowMinutes, () => {
-  fetchActivity()
+  if (followLive.value)
+    scrollToNow()
 })
 
 function onWindowResize() {
+  draw()
   updateScrollMetrics()
 }
 
@@ -451,22 +578,23 @@ onMounted(() => {
   store.hydrate()
   nextTick(() => {
     draw()
-    scrollToEnd()
+    scrollToNow()
     updateScrollMetrics()
   })
   fetchActivity()
   window.addEventListener('resize', onWindowResize)
-  pollTimer = setInterval(fetchActivity, 2500)
+  pollTimer = setInterval(fetchActivity, POLL_MS)
   tickTimer = setInterval(() => {
     draw()
     if (followLive.value)
-      scrollToEnd()
+      scrollToNow()
   }, 1000)
 })
 
 onBeforeUnmount(() => {
   requestId++
   stopScrollbarDrag()
+  stopOverviewDrag()
   window.removeEventListener('resize', onWindowResize)
   if (pollTimer)
     clearInterval(pollTimer)
@@ -498,21 +626,6 @@ onBeforeUnmount(() => {
         >
           Now →
         </button>
-        <div class="flex items-center gap-1" role="group" aria-label="Timeline window">
-          <button
-            v-for="minutes in WINDOW_OPTIONS"
-            :key="minutes"
-            type="button"
-            class="cursor-pointer rounded px-2 py-0.5"
-            :class="windowMinutes === minutes
-              ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
-              : 'text-gray-500 hover:bg-gray-500/10 dark:text-gray-400'"
-            :aria-pressed="windowMinutes === minutes"
-            @click="setWindow(minutes)"
-          >
-            {{ minutes }}m
-          </button>
-        </div>
       </div>
     </div>
 
@@ -543,7 +656,7 @@ onBeforeUnmount(() => {
         </div>
         <div :style="{ height: `${ROW_GAP}px` }" />
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
-          Sound
+          Audio
         </div>
         <div :style="{ height: `${AXIS_HEIGHT}px` }" />
       </div>
@@ -561,22 +674,35 @@ onBeforeUnmount(() => {
         <canvas
           ref="canvasEl"
           class="block touch-pan-x select-none"
-          :style="{ width: `${canvasWidth}px`, height: `${CANVAS_HEIGHT}px` }"
+          :style="{ width: `${CANVAS_WIDTH}px`, height: `${CANVAS_HEIGHT}px` }"
           @mousemove="onCanvasMove"
           @mouseleave="hover.visible = false"
         />
       </div>
     </div>
 
+    <div class="relative mt-2" title="Day overview — click or drag to scroll the timeline">
+      <canvas
+        ref="overviewCanvasEl"
+        class="block h-2.5 w-full cursor-pointer touch-none rounded-sm"
+        aria-label="Day overview — click or drag to scroll the timeline"
+        @pointerdown="onOverviewPointerDown"
+      />
+      <div
+        class="pointer-events-none absolute inset-y-0 border border-teal-300/80 rounded-sm bg-white/10"
+        :style="{ left: `${overviewMetrics.leftPct}%`, width: `${overviewMetrics.widthPct}%` }"
+      />
+    </div>
+
     <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
       <span>
-        Last {{ windowMinutes }} min · scroll or use mouse wheel · video ≥ {{ threshold }}% · sound ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
+        Today · scroll or drag timeline · video ≥ {{ threshold }}% · audio ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
       </span>
       <span class="inline-flex items-center gap-1">
         low
         <span
           class="inline-block h-2 w-14 rounded-sm"
-          style="background: linear-gradient(90deg, hsl(220, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
+          style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
         />
         high
       </span>
@@ -594,7 +720,7 @@ onBeforeUnmount(() => {
         Video: {{ hover.videoText }}
       </div>
       <div class="whitespace-nowrap">
-        Sound: {{ hover.audioText }}
+        Audio: {{ hover.audioText }}
       </div>
     </div>
   </div>
