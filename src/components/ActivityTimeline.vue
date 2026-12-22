@@ -502,12 +502,6 @@ function onOverviewPointerDown(event: PointerEvent) {
   window.addEventListener('pointercancel', stopOverviewDrag)
 }
 
-function jumpToNow() {
-  followLive.value = true
-  scrollToNow()
-  fetchActivity()
-}
-
 function onCanvasMove(event: MouseEvent) {
   const canvas = canvasEl.value
   const wrapper = wrapperEl.value
@@ -664,17 +658,6 @@ onBeforeUnmount(() => {
           <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="statusDotClass" />
           {{ statusLabel }}
         </span>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          v-if="!followLive"
-          type="button"
-          class="cursor-pointer rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium hover:bg-teal-600/20 dark:text-teal-300"
-          @click="jumpToNow"
-        >
-          Now →
-        </button>
       </div>
     </div>
 

@@ -30,7 +30,7 @@ Below the slider is the **activity timeline** (`src/components/ActivityTimeline.
 - the strips and the scrollbar span the full width of the panel; the `Video` / `Audio` labels are overlaid on the left edge, and the heatmaps continue underneath them;
 - horizontal scrolling with the draggable scrollbar above the strips, mouse wheel or grab-and-drag on the timeline itself; **Ctrl + mouse wheel** zooms the time scale (0.5–16 px/min, default 2) while keeping the time under the cursor in place, with adaptive axis ticks; hover tooltip with time, video activity and audio level (percent and dB);
 - colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, audio scores at or above `soundThreshold` as sound;
-- the view follows the current time automatically; if you scroll away, a **Now →** button returns to the current time;
+- the view follows the current time automatically until you scroll away;
 - below the timeline is a thin **day overview strip** spanning 100% of the width: a compressed whole-day heatmap combining video and audio activity, with a viewport window showing which part of the day is visible. Click or drag on the overview to scroll the main timeline;
 - the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored); sources without an audio track show "no audio" and an empty audio row. Streams with `audio: "off"` in Editor show "audio off" — new audio points are not recorded, but previously saved audio history remains visible on the timeline (tooltips show its values for past minutes and "audio off" only for minutes without recorded sound).
 

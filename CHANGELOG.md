@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.7.2] - 2026-12-22
+
+### Changed
+
+- Removed the "Now →" button from the Activity timeline; the view still follows the current time automatically until the user scrolls away.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed
@@ -219,6 +225,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.7.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.2
 [1.7.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.1
 [1.7.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.0
 [1.6.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.4

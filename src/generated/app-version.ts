@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.7.1'
+export const APP_VERSION = '1.7.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.7.2',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Removed the "Now →" button from the Activity timeline; the view still follows the current time automatically until the user scrolls away.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.7.1',
     date: '2026-12-22',
