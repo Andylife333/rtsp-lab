@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.6.1'
+export const APP_VERSION = '1.6.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.2',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Versions page: author link text changed from "Kotov A." to Andylife.',
+          'Header menu: Options and About swapped (menu is now Editor | Config | Options | About).',
+          'Activity timeline: the horizontal scrollbar is now placed above the Video/Sound strips as a custom draggable bar (native scrollbar hidden), and dragging the timeline with the mouse (grab & pan) now works in addition to the mouse wheel; the scrollbar thumb stays in sync with scrolling and auto-follow.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.6.1',
     date: '2026-12-22',

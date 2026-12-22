@@ -2,7 +2,7 @@
 
 A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) for viewing RTSP streams in the browser.
 
-At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Editor | Config | About | Options**.
+At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Editor | Config | Options | About**.
 
 Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (motion and sound thresholds), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
@@ -27,7 +27,7 @@ The home page shows the streams from storage (as edited in Editor) as a **horizo
 Below the slider is the **activity timeline** (`src/components/ActivityTimeline.vue`) with two synchronized heatmap rows — **Video** (frame change) and **Sound** (audio level):
 
 - each row has one score per second; the relay keeps the last 60 minutes per source;
-- window switch **5m | 15m | 60m** (default **15 min**), horizontal scrolling with the scrollbar or the mouse wheel, hover tooltip with time, video activity and sound level (percent and dB);
+- window switch **5m | 15m | 60m** (default **15 min**), horizontal scrolling with the draggable scrollbar above the strips, mouse wheel or grab-and-drag on the timeline itself, hover tooltip with time, video activity and sound level (percent and dB);
 - colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, sound scores at or above `soundThreshold` as sound;
 - the view follows "now" automatically; if you scroll back, a **Now →** button returns to the latest data;
 - the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored); sources without an audio track show "no audio" and an empty sound row, and streams with `audio: "off"` in Editor show "audio off" with an empty sound row (audio is not analyzed or stored for them).

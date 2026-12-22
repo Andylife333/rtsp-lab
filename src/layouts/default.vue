@@ -6,8 +6,8 @@ useConfigSync()
 const links = [
   { name: 'Editor', label: 'Editor' },
   { name: 'Config', label: 'Config' },
-  { name: 'About', label: 'About' },
   { name: 'Options', label: 'Options' },
+  { name: 'About', label: 'About' },
 ] as const
 </script>
 

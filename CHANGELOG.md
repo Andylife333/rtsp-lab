@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.6.2] - 2026-12-22
+
+### Fixed
+
+- Versions page: author link text changed from "Kotov A." to **Andylife**.
+- Header menu: **Options** and **About** swapped (menu is now Editor | Config | Options | About).
+- Activity timeline: the horizontal scrollbar is now placed **above** the Video/Sound strips as a custom draggable bar (native scrollbar hidden), and dragging the timeline with the mouse (grab & pan) now works in addition to the mouse wheel; the scrollbar thumb stays in sync with scrolling and auto-follow.
+
 ## [1.6.1] - 2026-12-22
 
 ### Fixed
@@ -177,6 +185,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.6.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.5.0

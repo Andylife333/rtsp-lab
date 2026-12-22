@@ -36,7 +36,7 @@ useHead({
             target="_blank"
             rel="noopener noreferrer"
             class="text-teal-600 dark:text-teal-400 hover:underline"
-          >Kotov A.</a>
+          >Andylife</a>
         </div>
         <div v-if="CHANGELOG[0]?.date">
           {{ formatDate(CHANGELOG[0].date) }}

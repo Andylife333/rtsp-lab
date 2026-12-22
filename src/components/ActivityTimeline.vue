@@ -27,14 +27,20 @@ const serverOffset = ref(0)
 const followLive = ref(true)
 
 const scrollEl = ref<HTMLElement | null>(null)
+const scrollTrackEl = ref<HTMLElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 const wrapperEl = ref<HTMLElement | null>(null)
+const scrollMetrics = ref({ thumbWidthPct: 100, thumbLeftPct: 0 })
+const canScroll = ref(false)
+const scrollbarDragging = ref(false)
 
 const hover = ref({ visible: false, x: 0, y: 0, time: '', videoText: '', audioText: '' })
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let requestId = 0
+let scrollbarDrag: { startX: number, startLeft: number } | null = null
+let contentDrag: { startX: number, startLeft: number, moved: boolean } | null = null
 
 const threshold = computed(() => store.data.sensitivity)
 const soundThreshold = computed(() => store.data.soundThreshold)
@@ -169,10 +175,32 @@ function draw() {
   ctx.fillRect(cssW - 1, 0, 1, axisTop)
 }
 
+function updateScrollMetrics() {
+  const el = scrollEl.value
+  const track = scrollTrackEl.value
+  if (!el || !track)
+    return
+  const max = el.scrollWidth - el.clientWidth
+  canScroll.value = max > 0
+  const trackWidth = track.clientWidth
+  if (max <= 0 || trackWidth <= 0) {
+    scrollMetrics.value = { thumbWidthPct: 100, thumbLeftPct: 0 }
+    return
+  }
+  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
+  const thumbLeft = (el.scrollLeft / max) * (trackWidth - thumbWidth)
+  scrollMetrics.value = {
+    thumbWidthPct: (thumbWidth / trackWidth) * 100,
+    thumbLeftPct: (thumbLeft / trackWidth) * 100,
+  }
+}
+
 function scrollToEnd() {
   const el = scrollEl.value
-  if (el)
+  if (el) {
     el.scrollLeft = el.scrollWidth
+    updateScrollMetrics()
+  }
 }
 
 function onScroll() {
@@ -180,6 +208,7 @@ function onScroll() {
   if (!el)
     return
   followLive.value = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4
+  updateScrollMetrics()
 }
 
 function onWheel(event: WheelEvent) {
@@ -188,6 +217,111 @@ function onWheel(event: WheelEvent) {
     return
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
   el.scrollLeft += delta
+}
+
+function stopScrollbarDrag() {
+  scrollbarDrag = null
+  scrollbarDragging.value = false
+  window.removeEventListener('pointermove', onThumbPointerMove)
+  window.removeEventListener('pointerup', stopScrollbarDrag)
+  window.removeEventListener('pointercancel', stopScrollbarDrag)
+}
+
+function onThumbPointerMove(event: PointerEvent) {
+  if (!scrollbarDrag)
+    return
+  const el = scrollEl.value
+  const track = scrollTrackEl.value
+  if (!el || !track)
+    return
+  const max = el.scrollWidth - el.clientWidth
+  const trackWidth = track.clientWidth
+  if (max <= 0 || trackWidth <= 0)
+    return
+  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
+  const range = trackWidth - thumbWidth
+  if (range <= 0)
+    return
+  const dx = event.clientX - scrollbarDrag.startX
+  el.scrollLeft = Math.max(0, Math.min(max, scrollbarDrag.startLeft + (dx / range) * max))
+  updateScrollMetrics()
+}
+
+function startScrollbarDrag(event: PointerEvent) {
+  const el = scrollEl.value
+  if (!el || event.button !== 0)
+    return
+  scrollbarDrag = { startX: event.clientX, startLeft: el.scrollLeft }
+  scrollbarDragging.value = true
+  window.addEventListener('pointermove', onThumbPointerMove)
+  window.addEventListener('pointerup', stopScrollbarDrag)
+  window.addEventListener('pointercancel', stopScrollbarDrag)
+}
+
+function onThumbPointerDown(event: PointerEvent) {
+  event.preventDefault()
+  startScrollbarDrag(event)
+}
+
+function onTrackPointerDown(event: PointerEvent) {
+  if (event.button !== 0)
+    return
+  const el = scrollEl.value
+  const track = scrollTrackEl.value
+  if (!el || !track)
+    return
+  const max = el.scrollWidth - el.clientWidth
+  const trackWidth = track.clientWidth
+  if (max <= 0 || trackWidth <= 0)
+    return
+  const rect = track.getBoundingClientRect()
+  const thumbWidth = Math.max(24, Math.min(trackWidth, (el.clientWidth / el.scrollWidth) * trackWidth))
+  const range = trackWidth - thumbWidth
+  if (range <= 0)
+    return
+  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+  el.scrollLeft = Math.max(0, Math.min(max, ((ratio * trackWidth) - thumbWidth / 2) / range * max))
+  updateScrollMetrics()
+  startScrollbarDrag(event)
+}
+
+function onContentPointerDown(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || event.button !== 0)
+    return
+  const el = scrollEl.value
+  if (!el || el.scrollWidth <= el.clientWidth)
+    return
+  contentDrag = { startX: event.clientX, startLeft: el.scrollLeft, moved: false }
+  try {
+    el.setPointerCapture(event.pointerId)
+  }
+  catch {}
+}
+
+function onContentPointerMove(event: PointerEvent) {
+  if (!contentDrag)
+    return
+  const el = scrollEl.value
+  if (!el)
+    return
+  const dx = event.clientX - contentDrag.startX
+  if (!contentDrag.moved && Math.abs(dx) < 3)
+    return
+  contentDrag.moved = true
+  hover.value.visible = false
+  el.scrollLeft = contentDrag.startLeft - dx
+}
+
+function onContentPointerUp(event: PointerEvent) {
+  if (!contentDrag)
+    return
+  const el = scrollEl.value
+  try {
+    if (el?.hasPointerCapture?.(event.pointerId))
+      el.releasePointerCapture(event.pointerId)
+  }
+  catch {}
+  contentDrag = null
 }
 
 function jumpToNow() {
@@ -285,6 +419,7 @@ async function fetchActivity() {
   draw()
   if (followLive.value)
     scrollToEnd()
+  updateScrollMetrics()
 }
 
 watch(() => props.source, () => {
@@ -301,19 +436,26 @@ watch([windowMinutes, threshold, soundThreshold], async () => {
   draw()
   if (followLive.value)
     scrollToEnd()
+  updateScrollMetrics()
 })
 
 watch(windowMinutes, () => {
   fetchActivity()
 })
 
+function onWindowResize() {
+  updateScrollMetrics()
+}
+
 onMounted(() => {
   store.hydrate()
   nextTick(() => {
     draw()
     scrollToEnd()
+    updateScrollMetrics()
   })
   fetchActivity()
+  window.addEventListener('resize', onWindowResize)
   pollTimer = setInterval(fetchActivity, 2500)
   tickTimer = setInterval(() => {
     draw()
@@ -324,6 +466,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   requestId++
+  stopScrollbarDrag()
+  window.removeEventListener('resize', onWindowResize)
   if (pollTimer)
     clearInterval(pollTimer)
   if (tickTimer)
@@ -372,7 +516,27 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-2 flex gap-2">
+    <div class="mt-2 flex items-center gap-2">
+      <div class="w-10 shrink-0" />
+      <div
+        ref="scrollTrackEl"
+        class="relative h-2.5 min-w-0 flex-1 cursor-pointer overflow-hidden rounded-full bg-gray-500/15"
+        @pointerdown="onTrackPointerDown"
+      >
+        <div
+          class="absolute top-0 h-full cursor-grab rounded-full active:cursor-grabbing"
+          :class="scrollbarDragging ? 'bg-teal-600/80' : 'bg-gray-400/70 hover:bg-gray-400'"
+          :style="{
+            left: `${scrollMetrics.thumbLeftPct}%`,
+            width: `${scrollMetrics.thumbWidthPct}%`,
+            opacity: canScroll ? 1 : 0.45,
+          }"
+          @pointerdown.stop.prevent="onThumbPointerDown"
+        />
+      </div>
+    </div>
+
+    <div class="mt-1 flex gap-2">
       <div class="w-10 shrink-0 select-none text-[10px] text-gray-500 tracking-wide uppercase dark:text-gray-400">
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
           Video
@@ -386,9 +550,13 @@ onBeforeUnmount(() => {
 
       <div
         ref="scrollEl"
-        class="min-w-0 flex-1 cursor-grab overflow-x-auto overflow-y-hidden"
+        class="timeline-scroll min-w-0 flex-1 cursor-grab select-none overflow-x-auto overflow-y-hidden active:cursor-grabbing"
         @scroll="onScroll"
         @wheel.prevent="onWheel"
+        @pointerdown="onContentPointerDown"
+        @pointermove="onContentPointerMove"
+        @pointerup="onContentPointerUp"
+        @pointercancel="onContentPointerUp"
       >
         <canvas
           ref="canvasEl"
@@ -431,3 +599,13 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.timeline-scroll {
+  scrollbar-width: none;
+}
+
+.timeline-scroll::-webkit-scrollbar {
+  display: none;
+}
+</style>
