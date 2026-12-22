@@ -655,7 +655,7 @@ const infoRows = computed(() => {
       <div v-else-if="stream" class="relative w-full overflow-hidden border border-gray-200 rounded bg-black dark:border-gray-700">
         <video
           :ref="setVideoEl"
-          class="block h-auto w-full"
+          class="block h-auto max-w-full w-full"
           controls
           autoplay
           playsinline

@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.2.1'
+export const APP_VERSION = '1.2.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.2.2',
+    date: '2026-12-22',
+    summary: 'Main slider crop width fix.',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Removed the oversized absolutely positioned crop wrapper from the Main slider: the <video> is now rendered directly in the slide box and always has width: 100% of its parent. In Chromium the crop area is selected with CSS object-view-box: inset(...); other browsers get a transform-based fallback while the video layout width stays 100%.',
+          'The Editor video is explicitly constrained with max-w-full w-full as well.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.2.1',
     date: '2026-12-22',

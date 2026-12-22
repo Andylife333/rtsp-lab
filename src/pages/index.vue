@@ -17,8 +17,12 @@ const playlistKey = computed(() =>
   streams.value.map(item => `${item.source.trim()}\u0000${item.quality}\u0000${item.audio}`).join('\u0001'),
 )
 
-// Cropping of the active slide: the box gets the aspect ratio of the area,
-// while an inner stage is scaled/shifted; the <video> itself always stays width: 100%
+const supportsObjectViewBox = typeof CSS !== 'undefined' && CSS.supports('object-view-box', 'inset(0px)')
+
+// Cropping of the active slide: the box gets the aspect ratio of the crop area,
+// and the <video> itself stays width: 100% of that box.
+// Chromium crops the video content via object-view-box; other browsers get a
+// transform-based fallback (the layout width of the video is still 100%).
 const activeCropStyle = computed(() => {
   const crop = currentStream.value?.crop
   const info = stream.value
@@ -26,13 +30,22 @@ const activeCropStyle = computed(() => {
     return null
   const vw = info.video.width
   const vh = info.video.height
+  const top = crop.y * 100
+  const right = (1 - crop.x - crop.w) * 100
+  const bottom = (1 - crop.y - crop.h) * 100
+  const left = crop.x * 100
   return {
     box: { aspectRatio: `${(crop.w * vw) / (crop.h * vh)}` },
-    stage: {
-      width: `${100 / crop.w}%`,
-      left: `${-(crop.x / crop.w) * 100}%`,
-      top: `${-(crop.y / crop.h) * 100}%`,
-    },
+    video: supportsObjectViewBox
+      ? {
+          height: '100%',
+          objectViewBox: `inset(${top}% ${right}% ${bottom}% ${left}%)`,
+        }
+      : {
+          height: 'auto',
+          transformOrigin: '0 0',
+          transform: `translate(${-(crop.x / crop.w) * 100}%, ${-(crop.y / crop.w) * 100}%) scale(${1 / crop.w})`,
+        },
   }
 })
 
@@ -145,26 +158,15 @@ onBeforeUnmount(() => {
                 <div v-else-if="error" class="px-6 py-16 text-center text-sm text-red-400">
                   {{ error }}
                 </div>
-                <template v-else-if="stream">
-                  <!-- Crop: the stage is scaled/shifted, the video itself stays width: 100% -->
-                  <div v-if="activeCropStyle" class="absolute" :style="activeCropStyle.stage">
-                    <video
-                      :ref="setVideoEl"
-                      class="block h-auto max-w-full w-full"
-                      controls
-                      autoplay
-                      playsinline
-                    />
-                  </div>
-                  <video
-                    v-else
-                    :ref="setVideoEl"
-                    class="block h-auto max-w-full w-full"
-                    controls
-                    autoplay
-                    playsinline
-                  />
-                </template>
+                <video
+                  v-else-if="stream"
+                  :ref="setVideoEl"
+                  :class="activeCropStyle ? 'block max-w-full w-full' : 'block h-auto max-w-full w-full'"
+                  :style="activeCropStyle?.video"
+                  controls
+                  autoplay
+                  playsinline
+                />
                 <div v-else class="py-24 text-center text-sm text-gray-300">
                   Stream is not running
                 </div>
