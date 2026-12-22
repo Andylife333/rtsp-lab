@@ -16,7 +16,8 @@ RUN pnpm build
 FROM node:24-alpine AS production-stage
 
 # ffmpeg is required by the relay: ffprobe to inspect the stream and ffmpeg for RTSP → HLS
-RUN apk add --no-cache ffmpeg
+# tzdata provides /usr/share/zoneinfo for the TZ env variable (Europe/Moscow)
+RUN apk add --no-cache ffmpeg tzdata
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

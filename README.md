@@ -139,8 +139,8 @@ The image is self-contained: it includes Node 24, the built frontend (`dist/`), 
 
 Ports live in two env files at the project root:
 
-- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (Vite dev server) and `SQLITE_WEB_PORT=8090` (SQLite viewer);
-- `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0` and `SQLITE_WEB_PORT=8091` (prepared for server 2, `192.168.0.140`).
+- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (Vite dev server), `SQLITE_WEB_PORT=8090` (SQLite viewer) and `TZ=Europe/Moscow` (container timezone);
+- `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0`, `SQLITE_WEB_PORT=8091` and `TZ=Europe/Moscow` (prepared for server 2, `192.168.0.140`).
 
 ```bash
 # local / development → http://localhost:3000
@@ -163,6 +163,26 @@ docker compose --env-file .env.development down          # stop and remove the c
 - The viewer runs read-only, so records cannot be changed or deleted from the UI; it opens the same `activity.db` that the app writes.
 - Logs: `docker compose --env-file .env.development logs -f sqlite-web`; stop only the viewer: `docker compose --env-file .env.development stop sqlite-web`.
 - Change the port via `SQLITE_WEB_PORT` in the env file. The database contains RTSP URLs with credentials in `sources`/`config`; the viewer has no password by default and binds to all interfaces, so use it only inside your LAN (or change the compose port to `127.0.0.1:${SQLITE_WEB_PORT}:8080` / use an SSH tunnel).
+- **Timezone**: `TZ` from the env file (default `Europe/Moscow`) is passed to both containers; the app image includes `tzdata`. Timestamps in SQLite (`ts`, epoch milliseconds) are timezone-independent; SQL `datetime(ts / 1000, 'unixepoch', 'localtime')` and container logs show Moscow time.
+
+### Resetting activity history and monitors
+
+`PUT /api/config` with an empty stream list stops all monitors, deletes sources, activity points and events, and saves an empty config (a browser opening the app afterwards receives this empty config instead of re-uploading its local streams):
+
+```bash
+# dev
+curl -s -X PUT http://127.0.0.1:3000/api/config \
+  -H 'Content-Type: application/json' \
+  -d '{"streams":[],"sensitivity":10,"soundThreshold":30}'
+
+# prod (on 192.168.0.140, port 3010)
+curl -s -X PUT http://127.0.0.1:3010/api/config \
+  -H 'Content-Type: application/json' \
+  -d '{"streams":[],"sensitivity":10,"soundThreshold":30}'
+```
+
+To also shrink the SQLite file physically, stop the app container, run `VACUUM` on `/app/data/activity.db` and start it again (or remove the `rtsp-lab-data` volume for a completely fresh database).
+
 - Relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, `MONITOR_MAX_STREAMS`, etc.) are set in `docker-compose.yml` under `environment`.
 - Cameras on the local network are addressed by their IP (`rtsp://192.168.1.64:554/...`). An RTSP source running on the host itself is available from the container as `rtsp://host.docker.internal:8554/...` (mapped via `extra_hosts`).
 - Inside the container the server always listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the app is available on `APP_PORT` from the env file.
@@ -205,8 +225,8 @@ Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.product
 ## Project structure
 
 ```
-.env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333, SQLITE_WEB_PORT=8090
-.env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010, SQLITE_WEB_PORT=8091
+.env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333, SQLITE_WEB_PORT=8090, TZ
+.env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010, SQLITE_WEB_PORT=8091, TZ
 data/               runtime data (ignored by git): activity.db (SQLite: config, sources, activity, events),
                     clips/ (reserved for future Stage 3 clips)
 server/

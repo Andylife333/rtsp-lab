@@ -12,9 +12,28 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.6.0'
+export const APP_VERSION = '1.6.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.1',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Timezone: .env.development and .env.production now define TZ=Europe/Moscow; the variable is passed to both the app and sqlite-web containers and tzdata is installed in the app image. ts stays a timezone-independent epoch in milliseconds; datetime(ts / 1000, \'unixepoch\', \'localtime\') in sqlite-web and container logs now show Moscow time instead of UTC (the 3-hour lag).',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'README documents TZ in the env files and the reset procedure for activity history and monitors.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-22',

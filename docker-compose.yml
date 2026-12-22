@@ -11,6 +11,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 3000
+      TZ: ${TZ:-Europe/Moscow}
       # RTSP_TRANSPORT: tcp
       # STREAM_START_TIMEOUT_MS: 30000
       # STREAM_PROBE_TIMEOUT_MS: 15000
@@ -29,6 +30,8 @@ services:
     image: ghcr.io/coleifer/sqlite-web:latest
     container_name: rtsp-lab-sqlite-web
     restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Moscow}
     ports:
       - '${SQLITE_WEB_PORT:-8090}:8080'
     volumes:

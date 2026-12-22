@@ -71,6 +71,8 @@ let db = null
 let dbStatements = null
 /** @type {Map<string, { sourceId: string, ts: number, video: number | null, audio: number | null }>} */
 const pendingActivity = new Map()
+/** @type {Set<string>} */
+const activeSourceIds = new Set()
 /** @type {ReturnType<typeof setInterval> | null} */
 let activityFlushTimer = null
 /** @type {ReturnType<typeof setInterval> | null} */
@@ -638,6 +640,8 @@ function monitorActivityPercent(prev, cur) {
 }
 
 function queueActivityPoint(sourceId, kind, score) {
+  if (!activeSourceIds.has(sourceId))
+    return
   const ts = Math.floor(Date.now() / 1000) * 1000
   const key = `${sourceId}|${ts}`
   let row = pendingActivity.get(key)
@@ -934,6 +938,9 @@ function syncMonitors(entries) {
   const limited = entries.slice(0, Math.max(0, MONITOR_MAX_STREAMS))
   monitorSourceList = limited
   const wanted = new Set(limited.map(entry => activityKey(entry.source)))
+  activeSourceIds.clear()
+  for (const id of wanted)
+    activeSourceIds.add(id)
   for (const key of [...monitors.keys()]) {
     if (!wanted.has(key))
       stopMonitor(key)
@@ -1322,6 +1329,7 @@ function getMonitorActivity(rawSource, rawWindow) {
 
 export async function stopAllMonitors() {
   monitorsStopping = true
+  activeSourceIds.clear()
   for (const monitor of monitors.values()) {
     monitor.stopping = true
     if (monitor.restartTimer) {
@@ -1353,6 +1361,7 @@ export async function stopAllMonitors() {
 
 export function killAllMonitorsSync() {
   monitorsStopping = true
+  activeSourceIds.clear()
   for (const monitor of monitors.values()) {
     monitor.stopping = true
     if (monitor.restartTimer)

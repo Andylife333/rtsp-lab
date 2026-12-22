@@ -4,6 +4,16 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.6.1] - 2026-12-22
+
+### Fixed
+
+- **Timezone**: `.env.development` and `.env.production` now define `TZ=Europe/Moscow`; the variable is passed to both the `app` and `sqlite-web` containers and `tzdata` is installed in the app image. `ts` stays a timezone-independent epoch in milliseconds; `datetime(ts / 1000, 'unixepoch', 'localtime')` in sqlite-web and container logs now show Moscow time instead of UTC (the 3-hour lag).
+
+### Changed
+
+- README documents `TZ` in the env files and the reset procedure for activity history and monitors.
+
 ## [1.6.0] - 2026-12-22
 
 ### Added
@@ -167,6 +177,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.6.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.5.0
 [1.4.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.4.1
