@@ -55,7 +55,7 @@ const streams = new Map()
 // They keep running even when no browser is open, and the state is persisted to DATA_DIR.
 /** @type {Map<string, any>} */
 const monitors = new Map()
-/** @type {string[]} */
+/** @type {Array<{ source: string, audio: boolean }>} */
 let monitorSourceList = []
 /** @type {ReturnType<typeof setTimeout> | null} */
 let monitorSaveTimer = null
@@ -734,12 +734,13 @@ async function startMonitorProcess(monitor) {
   }
   const hasAudio = Boolean(probe.audio)
   monitor.hasAudio = hasAudio
+  const withAudio = monitor.audioEnabled && hasAudio
 
   let proc
   try {
-    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, hasAudio), {
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio), {
       windowsHide: true,
-      stdio: hasAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
+      stdio: withAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
     })
   }
   catch (err) {
@@ -749,7 +750,7 @@ async function startMonitorProcess(monitor) {
   monitor.proc = proc
 
   proc.stdout.on('data', chunk => onMonitorData(monitor, chunk))
-  if (hasAudio) {
+  if (withAudio) {
     const audioOut = proc.stdio[3]
     if (audioOut)
       audioOut.on('data', chunk => onMonitorAudioData(monitor, chunk))
@@ -781,13 +782,33 @@ async function startMonitorProcess(monitor) {
   })
 }
 
-function ensureMonitor(url, points = [], audioPoints = []) {
-  const key = activityKey(url)
+function restartMonitorProcess(monitor) {
+  if (monitor.stopping || monitorsStopping)
+    return
+  if (monitor.restartTimer) {
+    clearTimeout(monitor.restartTimer)
+    monitor.restartTimer = null
+  }
+  const proc = monitor.proc
+  monitor.proc = null
+  if (proc && proc.exitCode === null)
+    killQuietly(proc)
+  monitor.prevFrame = null
+  monitor.buf = Buffer.alloc(0)
+  monitor.audioBuf = Buffer.alloc(0)
+  if (!monitor.probing)
+    startMonitorProcess(monitor)
+}
+
+function ensureMonitor(entry, points = [], audioPoints = []) {
+  const key = activityKey(entry.source)
+  const audioEnabled = entry.audio !== false
   let monitor = monitors.get(key)
   if (!monitor) {
     monitor = {
       key,
-      url,
+      url: entry.source,
+      audioEnabled,
       status: 'connecting',
       error: null,
       proc: null,
@@ -800,7 +821,7 @@ function ensureMonitor(url, points = [], audioPoints = []) {
       stderr: [],
       points: sanitizeActivityPoints(points),
       updatedAt: Date.now(),
-      audioPoints: sanitizeActivityPoints(audioPoints),
+      audioPoints: audioEnabled ? sanitizeActivityPoints(audioPoints) : [],
       audioUpdatedAt: 0,
       stopping: false,
     }
@@ -808,6 +829,16 @@ function ensureMonitor(url, points = [], audioPoints = []) {
   }
   else {
     monitor.stopping = false
+    if (monitor.audioEnabled !== audioEnabled) {
+      monitor.audioEnabled = audioEnabled
+      if (!audioEnabled) {
+        monitor.audioPoints = []
+        monitor.audioUpdatedAt = 0
+        monitor.audioBuf = Buffer.alloc(0)
+      }
+      restartMonitorProcess(monitor)
+      return monitor
+    }
     if (!monitor.proc && !monitor.restartTimer && !monitor.probing)
       startMonitorProcess(monitor)
     return monitor
@@ -831,19 +862,49 @@ function stopMonitor(key) {
   monitors.delete(key)
 }
 
-function syncMonitors(sources, savedActivity = null) {
+function normalizeMonitorEntries(rawSources) {
+  const bySource = new Map()
+  if (!Array.isArray(rawSources))
+    return []
+  for (const raw of rawSources) {
+    let rawUrl
+    let audio = true
+    if (typeof raw === 'string') {
+      rawUrl = raw
+    }
+    else if (raw && typeof raw === 'object' && typeof raw.source === 'string') {
+      rawUrl = raw.source
+      audio = raw.audio !== false
+    }
+    else {
+      continue
+    }
+    let url
+    try {
+      url = parseRtspUrl(rawUrl)
+    }
+    catch {
+      continue
+    }
+    const previous = bySource.get(url)
+    bySource.set(url, previous === undefined ? audio : previous || audio)
+  }
+  return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
+}
+
+function syncMonitors(entries, savedActivity = null) {
   const monitorLimit = Math.max(0, MONITOR_MAX_STREAMS)
-  const limited = sources.slice(0, monitorLimit)
+  const limited = entries.slice(0, monitorLimit)
   monitorSourceList = limited
-  const wanted = new Set(limited.map(activityKey))
+  const wanted = new Set(limited.map(entry => activityKey(entry.source)))
   for (const key of [...monitors.keys()]) {
     if (!wanted.has(key))
       stopMonitor(key)
   }
-  for (const url of limited) {
-    const key = activityKey(url)
+  for (const entry of limited) {
+    const key = activityKey(entry.source)
     const saved = savedActivity && typeof savedActivity[key] === 'object' ? savedActivity[key] : null
-    ensureMonitor(url, saved?.points || [], saved?.audioPoints || [])
+    ensureMonitor(entry, saved?.points || [], saved?.audioPoints || [])
   }
 }
 
@@ -853,6 +914,7 @@ function serializeMonitorState() {
     activity[monitor.key] = {
       updatedAt: monitor.updatedAt || null,
       points: monitor.points,
+      audioEnabled: monitor.audioEnabled,
       audioUpdatedAt: monitor.audioUpdatedAt || null,
       audioPoints: monitor.audioPoints,
     }
@@ -860,7 +922,9 @@ function serializeMonitorState() {
   return {
     version: 1,
     savedAt: Date.now(),
-    sources: monitorSourceList.filter(url => monitors.has(activityKey(url))),
+    sources: monitorSourceList
+      .filter(entry => monitors.has(activityKey(entry.source)))
+      .map(entry => ({ source: entry.source, audio: entry.audio })),
     activity,
   }
 }
@@ -891,11 +955,9 @@ async function loadMonitorState() {
   try {
     const raw = await readFile(MONITOR_STATE_FILE, 'utf8')
     const parsed = JSON.parse(raw)
-    const sources = Array.isArray(parsed?.sources)
-      ? [...new Set(parsed.sources.filter(url => typeof url === 'string' && /^rtsps?:\/\/\S+$/i.test(url)))]
-      : []
+    const entries = normalizeMonitorEntries(parsed?.sources)
     const activity = parsed?.activity && typeof parsed.activity === 'object' ? parsed.activity : {}
-    syncMonitors(sources, activity)
+    syncMonitors(entries, activity)
   }
   catch (err) {
     if (err.code !== 'ENOENT')
@@ -907,23 +969,7 @@ async function applyMonitorConfig(rawSources) {
   await monitorReady
   if (!Array.isArray(rawSources))
     throw new RelayError(400, 'The "sources" field must be an array')
-  const valid = []
-  const seen = new Set()
-  for (const raw of rawSources) {
-    if (typeof raw !== 'string')
-      continue
-    let url
-    try {
-      url = parseRtspUrl(raw)
-    }
-    catch {
-      continue
-    }
-    if (!seen.has(url)) {
-      seen.add(url)
-      valid.push(url)
-    }
-  }
+  const valid = normalizeMonitorEntries(rawSources)
   monitorsStopping = false
   syncMonitors(valid)
   if (monitorSaveTimer) {
@@ -931,7 +977,12 @@ async function applyMonitorConfig(rawSources) {
     monitorSaveTimer = null
   }
   await saveMonitorState()
-  return { sources: monitorSourceList, active: monitors.size, max: MONITOR_MAX_STREAMS }
+  return {
+    sources: monitorSourceList.map(entry => entry.source),
+    entries: monitorSourceList,
+    active: monitors.size,
+    max: MONITOR_MAX_STREAMS,
+  }
 }
 
 function getMonitorActivity(rawSource, rawWindow) {
@@ -943,17 +994,21 @@ function getMonitorActivity(rawSource, rawWindow) {
     return { source, status: 'inactive', audioStatus: 'inactive', window: windowSeconds, now, points: [], audio: [] }
   }
   const from = now - windowSeconds * 1000
+  const audioStatus = !monitor.audioEnabled
+    ? 'disabled'
+    : monitor.hasAudio === false ? 'none' : monitor.status
   return {
     source,
     status: monitor.status,
     error: monitor.error || undefined,
-    audioStatus: monitor.hasAudio === false ? 'none' : monitor.status,
+    audioStatus,
+    audioEnabled: monitor.audioEnabled,
     window: windowSeconds,
     now,
     updatedAt: monitor.updatedAt,
     audioUpdatedAt: monitor.audioUpdatedAt || undefined,
     points: monitor.points.filter(point => point[0] >= from),
-    audio: monitor.audioPoints.filter(point => point[0] >= from),
+    audio: monitor.audioEnabled ? monitor.audioPoints.filter(point => point[0] >= from) : [],
   }
 }
 
@@ -1066,7 +1121,12 @@ export async function handleRelayRequest(req, res) {
 
   if (pathname === '/api/monitor/config' && method === 'GET') {
     await monitorReady
-    sendJson(res, 200, { sources: monitorSourceList, active: monitors.size, max: MONITOR_MAX_STREAMS })
+    sendJson(res, 200, {
+      sources: monitorSourceList.map(entry => entry.source),
+      entries: monitorSourceList,
+      active: monitors.size,
+      max: MONITOR_MAX_STREAMS,
+    })
     return true
   }
 

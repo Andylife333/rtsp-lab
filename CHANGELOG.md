@@ -4,6 +4,17 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+
+- The sound timeline is now empty when a stream's audio is turned off in Editor: monitor sync sends `{ source, audio }` entries, the relay stops audio analysis for that source, clears its stored sound history and reports `audioStatus: "disabled"`, while video monitoring keeps running.
+- The "Now →" button on the timeline now uses the same pill style as the window buttons (5m / 15m / 60m).
+
+### Changed
+
+- `POST /api/monitor/config` accepts `sources` as URL strings or `{ source, audio }` objects; persisted `monitor-state.json` stores the per-source audio flag (old string lists are migrated with audio enabled).
+
 ## [1.4.0] - 2026-12-22
 
 Sound-level timeline and the sound threshold option.
@@ -127,6 +138,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.4.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.3.0
 [1.2.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.2

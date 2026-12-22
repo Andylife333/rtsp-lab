@@ -2,9 +2,22 @@ let syncTimer: ReturnType<typeof setTimeout> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let lastSent = ''
 
+function monitorEntries(streams: Array<{ source: string, audio: string }>) {
+  const bySource = new Map<string, boolean>()
+  for (const stream of streams) {
+    const source = stream.source.trim()
+    if (!source)
+      continue
+    const audio = stream.audio !== 'off'
+    bySource.set(source, (bySource.get(source) ?? false) || audio)
+  }
+  return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
+}
+
 /**
  * Keeps the relay's background activity monitors in sync with the stream list
- * from localStorage (sources only — sensitivity is applied on the client).
+ * from localStorage: sources plus whether audio analysis is enabled for each source
+ * (sensitivity/thresholds are applied on the client).
  */
 export function useMonitorSync() {
   const store = useStorageStore()
@@ -12,7 +25,7 @@ export function useMonitorSync() {
   async function syncNow() {
     if (typeof window === 'undefined')
       return
-    const sources = [...new Set(store.data.streams.map(s => s.source.trim()).filter(Boolean))]
+    const sources = monitorEntries(store.data.streams)
     // A fresh browser without local config must not wipe monitors saved on the server
     if (!store.hasLocalData && sources.length === 0 && !lastSent)
       return
@@ -51,7 +64,9 @@ export function useMonitorSync() {
     }, delay)
   }
 
-  const sourcesKey = computed(() => store.data.streams.map(s => s.source.trim()).join('\n'))
+  const sourcesKey = computed(() =>
+    store.data.streams.map(s => `${s.source.trim()}\u0000${s.audio === 'off' ? 'off' : 'on'}`).join('\u0001'),
+  )
 
   watch(sourcesKey, () => schedule())
 

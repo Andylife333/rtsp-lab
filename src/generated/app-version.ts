@@ -12,9 +12,29 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.4.0'
+export const APP_VERSION = '1.4.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.4.1',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'The sound timeline is now empty when a stream\'s audio is turned off in Editor: monitor sync sends { source, audio } entries, the relay stops audio analysis for that source, clears its stored sound history and reports audioStatus: "disabled", while video monitoring keeps running.',
+          'The "Now →" button on the timeline now uses the same pill style as the window buttons (5m / 15m / 60m).',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'POST /api/monitor/config accepts sources as URL strings or { source, audio } objects; persisted monitor-state.json stores the per-source audio flag (old string lists are migrated with audio enabled).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.4.0',
     date: '2026-12-22',

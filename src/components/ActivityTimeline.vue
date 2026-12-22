@@ -21,7 +21,7 @@ const windowMinutes = ref<number>(15)
 const points = ref<Array<[number, number]>>([])
 const audioPoints = ref<Array<[number, number]>>([])
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'error'>('inactive')
-const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none'>('inactive')
+const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
 const serverOffset = ref(0)
 const followLive = ref(true)
@@ -71,6 +71,7 @@ const statusDotClass = computed(() => {
 
 const audioLabelTitle = computed(() => {
   switch (audioStatus.value) {
+    case 'disabled': return 'Audio is turned off for this stream in Editor'
     case 'none': return 'No audio track in the source'
     case 'inactive': return 'Audio monitor is not active'
     case 'error': return 'Audio monitor offline'
@@ -223,7 +224,10 @@ function onCanvasMove(event: MouseEvent) {
 
   const audioValue = audioBySecond.value.get(sec)
   let audioText = 'no data'
-  if (audioStatus.value === 'none') {
+  if (audioStatus.value === 'disabled') {
+    audioText = 'audio off'
+  }
+  else if (audioStatus.value === 'none') {
     audioText = 'no audio'
   }
   else if (audioValue !== undefined) {
@@ -345,7 +349,7 @@ onBeforeUnmount(() => {
         <button
           v-if="!followLive"
           type="button"
-          class="cursor-pointer border border-teal-600/40 rounded px-2 py-0.5 text-teal-700 hover:bg-teal-600/10 dark:text-teal-300"
+          class="cursor-pointer rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium hover:bg-teal-600/20 dark:text-teal-300"
           @click="jumpToNow"
         >
           Now →
@@ -398,7 +402,7 @@ onBeforeUnmount(() => {
 
     <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
       <span>
-        Last {{ windowMinutes }} min · scroll or use mouse wheel · video ≥ {{ threshold }}% · sound ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'none'"> · no audio</template>
+        Last {{ windowMinutes }} min · scroll or use mouse wheel · video ≥ {{ threshold }}% · sound ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
       </span>
       <span class="inline-flex items-center gap-1">
         low
