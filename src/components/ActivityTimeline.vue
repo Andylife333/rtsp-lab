@@ -155,6 +155,11 @@ function pad2(value: number) {
   return String(value).padStart(2, '0')
 }
 
+const timelineDateLabel = computed(() => {
+  const d = new Date(dayStart.value)
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`
+})
+
 function clipEndMs(clip: ClipInterval) {
   if (clip.status === 'recording' || clip.endedAt === null)
     return nowMs()
@@ -704,7 +709,7 @@ onBeforeUnmount(() => {
   <div ref="wrapperEl" class="relative mt-3 border border-gray-200 rounded p-3 text-xs dark:border-gray-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-sm font-medium">Activity timeline</span>
+        <span class="text-sm font-medium">Activity timeline [{{ timelineDateLabel }}]</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :title="monitorError || statusLabel"

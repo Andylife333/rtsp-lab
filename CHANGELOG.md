@@ -4,6 +4,18 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.10.0] - 2026-12-23
+
+### Added
+
+- **History block on Main** below the activity timeline (`src/components/HistoryTimeline.vue`) with a stream filter (`All streams` or `Stream #N`; RTSP URLs are not shown) that applies to all sections:
+  - **Year calendar**: GitHub-style weeks × weekdays grid with month labels, alternating two gray shades by month, single-color teal intensity by the number of clip recordings started on each day, hover tooltip (date, clips, total clip duration, max video activity), header summary `N clips in YYYY`, and a year selector on the right (the only year selector). Clicking a day selects it and updates the sections below; the selected day gets a teal outline, today an amber marker, and days without data/outside retention are dimmed.
+  - **Video + Audio vertical day timeline**: a vertical 24-hour heatmap (00:00 at the top, 24:00 at the bottom) with Video and Audio lanes for the selected day, the same activity colors as the horizontal timeline, current-time marker for today, hover details and a day summary (clips, duration, max video activity, max audio level).
+  - **Events feed**: selected day's events newest first as a vertical timeline with small screenshot thumbnails that open a modal video player, time, duration and source label. Currently events are video clips (`type: "video"`); the API is ready for future sound and WebDAV events.
+- **Clip thumbnails**: a JPEG screenshot (`<clip>.jpg`, up to 320 px wide) is generated from each finished clip with ffmpeg and served via `GET /api/clips/:id/thumb`; existing clips without a thumbnail are backfilled on startup, and thumbnails are deleted with clips.
+- **History APIs**: `POST /api/calendar` (per-day clip count, duration and max video/audio activity for the year, optional stream filter/timezone), `POST /api/events` (event feed newest first with source labels and links). `POST /api/activity` and `POST /api/clips` now accept an omitted `source` to aggregate all streams, and `POST /api/clips` accepts an optional source.
+- The horizontal Activity timeline header now shows the current date: `Activity timeline [DD.MM.YYYY]`.
+
 ## [1.9.0] - 2026-12-22
 
 ### Added
@@ -265,6 +277,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.10.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.0
 [1.9.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.9.0
 [1.8.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.3
 [1.8.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.2

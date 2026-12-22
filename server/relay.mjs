@@ -956,6 +956,78 @@ function stopClipRecording(monitor) {
   return rec.finished
 }
 
+function clipThumbFilename(clipPath) {
+  return `${path.basename(clipPath, path.extname(clipPath))}.jpg`
+}
+
+function runClipThumbnail(filePath, thumbPath, durationMs) {
+  return new Promise((resolve) => {
+    const seek = Math.max(0, Math.min(500, durationMs / 2)) / 1000
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      filePath,
+      '-ss',
+      String(seek),
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=\'min(320,iw)\':-2',
+      '-q:v',
+      '4',
+      thumbPath,
+    ]
+    let proc
+    try {
+      proc = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+    }
+    catch {
+      resolve(false)
+      return
+    }
+    let done = false
+    let timer = null
+    const finish = (ok) => {
+      if (done)
+        return
+      done = true
+      if (timer)
+        clearTimeout(timer)
+      resolve(ok)
+    }
+    timer = setTimeout(() => {
+      if (proc.exitCode === null)
+        killQuietly(proc)
+      finish(false)
+    }, 10_000)
+    timer.unref?.()
+    proc.on('error', () => finish(false))
+    proc.on('close', code => finish(code === 0))
+  })
+}
+
+async function generateClipThumbnail(filePath, thumbPath, durationMs) {
+  const ok = await runClipThumbnail(filePath, thumbPath, durationMs)
+  if (!ok) {
+    await rm(thumbPath, { force: true }).catch(() => {})
+    return false
+  }
+  try {
+    const info = await stat(thumbPath)
+    if (!info.isFile() || info.size <= 0) {
+      await rm(thumbPath, { force: true }).catch(() => {})
+      return false
+    }
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 async function finalizeClip(monitor, rec) {
   if (rec.finalized)
     return
@@ -978,14 +1050,22 @@ async function finalizeClip(monitor, rec) {
       catch {}
       const durationMs = Math.max(0, endedAt - rec.startedAt)
       const keep = sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000
+      const thumbFilename = clipThumbFilename(rec.filePath)
       if (keep) {
-        const result = dbStatements.finalizeClip.run(endedAt, durationMs, sizeBytes, 'completed', rec.id)
-        if (!result.changes)
+        let thumbPath = null
+        if (await generateClipThumbnail(rec.filePath, path.join(CLIPS_DIR, thumbFilename), durationMs))
+          thumbPath = thumbFilename
+        const result = dbStatements.finalizeClip.run(endedAt, durationMs, sizeBytes, 'completed', thumbPath, rec.id)
+        if (!result.changes) {
           await rm(rec.filePath, { force: true }).catch(() => {})
+          if (thumbPath)
+            await rm(path.join(CLIPS_DIR, thumbFilename), { force: true }).catch(() => {})
+        }
       }
       else {
         dbStatements.deleteClip.run(rec.id)
         await rm(rec.filePath, { force: true }).catch(() => {})
+        await rm(path.join(CLIPS_DIR, thumbFilename), { force: true }).catch(() => {})
       }
     }
   }
@@ -1223,8 +1303,11 @@ function deleteSourceData(sourceId) {
     dbStatements.deleteSourceEvents.run(sourceId)
     dbStatements.deleteSourceClips.run(sourceId)
     dbStatements.deleteSource.run(sourceId)
-    for (const row of clipFiles)
+    for (const row of clipFiles) {
       rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
+      if (row.thumb_path)
+        rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
+    }
   }
   catch (err) {
     console.error('[activity] failed to delete source data:', err.message)
@@ -1346,6 +1429,7 @@ function initSchema() {
       started_at INTEGER NOT NULL,
       ended_at INTEGER,
       path TEXT NOT NULL,
+      thumb_path TEXT,
       duration_ms INTEGER,
       size_bytes INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'recording',
@@ -1355,6 +1439,9 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_clips_source_started ON clips(source_id, started_at);
     CREATE INDEX IF NOT EXISTS idx_clips_started ON clips(started_at);
   `)
+  const clipColumns = db.prepare('PRAGMA table_info(clips)').all().map(row => row.name)
+  if (!clipColumns.includes('thumb_path'))
+    db.exec('ALTER TABLE clips ADD COLUMN thumb_path TEXT')
 }
 
 function prepareDbStatements() {
@@ -1389,6 +1476,34 @@ function prepareDbStatements() {
       GROUP BY bucket_ts
       ORDER BY bucket_ts
     `),
+    selectActivityBucketsAll: db.prepare(`
+      SELECT CAST((ts - ?) / ? AS INTEGER) * ? + ? AS bucket_ts,
+             MAX(video) AS video,
+             MAX(audio) AS audio
+      FROM activity
+      WHERE ts >= ? AND ts < ?
+      GROUP BY bucket_ts
+      ORDER BY bucket_ts
+    `),
+    selectActivityAll: db.prepare('SELECT ts, video, audio FROM activity WHERE ts >= ? AND ts < ? ORDER BY ts'),
+    selectActivityDayMaxSource: db.prepare(`
+      SELECT CAST((ts - ?) / 86400000 AS INTEGER) AS day_index,
+             MAX(video) AS video,
+             MAX(audio) AS audio
+      FROM activity
+      WHERE source_id = ? AND ts >= ? AND ts < ?
+      GROUP BY day_index
+      ORDER BY day_index
+    `),
+    selectActivityDayMaxAll: db.prepare(`
+      SELECT CAST((ts - ?) / 86400000 AS INTEGER) AS day_index,
+             MAX(video) AS video,
+             MAX(audio) AS audio
+      FROM activity
+      WHERE ts >= ? AND ts < ?
+      GROUP BY day_index
+      ORDER BY day_index
+    `),
     purgeActivity: db.prepare('DELETE FROM activity WHERE ts < ?'),
     purgeEvents: db.prepare('DELETE FROM events WHERE ts < ?'),
     getConfig: db.prepare('SELECT data, updated_at FROM config WHERE id = 1'),
@@ -1403,27 +1518,39 @@ function prepareDbStatements() {
     `),
     finalizeClip: db.prepare(`
       UPDATE clips
-      SET ended_at = ?, duration_ms = ?, size_bytes = ?, status = ?
+      SET ended_at = ?, duration_ms = ?, size_bytes = ?, status = ?, thumb_path = ?
       WHERE id = ?
     `),
+    updateClipThumb: db.prepare('UPDATE clips SET thumb_path = ? WHERE id = ?'),
     deleteClip: db.prepare('DELETE FROM clips WHERE id = ?'),
-    selectClipById: db.prepare('SELECT id, source_id, started_at, ended_at, path, duration_ms, size_bytes, status FROM clips WHERE id = ?'),
+    selectClipById: db.prepare('SELECT id, source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status FROM clips WHERE id = ?'),
     selectClipsBySourceRange: db.prepare(`
-      SELECT id, source_id, started_at, ended_at, duration_ms, size_bytes, status
+      SELECT id, source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status
       FROM clips
       WHERE source_id = ? AND started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
       ORDER BY started_at
     `),
-    selectSourceClipPaths: db.prepare('SELECT id, path, status FROM clips WHERE source_id = ?'),
+    selectClipsByRange: db.prepare(`
+      SELECT id, source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status
+      FROM clips
+      WHERE started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
+      ORDER BY started_at
+    `),
+    selectClipsWithoutThumb: db.prepare(`
+      SELECT id, path, duration_ms FROM clips
+      WHERE status = 'completed' AND (thumb_path IS NULL OR thumb_path = '')
+      ORDER BY started_at
+    `),
+    selectSourceClipPaths: db.prepare('SELECT id, path, thumb_path, status FROM clips WHERE source_id = ?'),
     deleteSourceClips: db.prepare('DELETE FROM clips WHERE source_id = ?'),
     selectRecordingClips: db.prepare('SELECT id, source_id, started_at, path FROM clips WHERE status = \'recording\''),
     selectExpiredClips: db.prepare(`
-      SELECT id, path FROM clips
+      SELECT id, path, thumb_path FROM clips
       WHERE status != 'recording' AND started_at < ?
       ORDER BY started_at
     `),
     selectClipStorageOrder: db.prepare(`
-      SELECT id, path, size_bytes FROM clips
+      SELECT id, path, thumb_path, size_bytes FROM clips
       WHERE status != 'recording'
       ORDER BY started_at
     `),
@@ -1501,6 +1628,24 @@ async function removeClipRow(row) {
   }
   if (row.path)
     await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
+  if (row.thumb_path)
+    await rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
+}
+
+async function backfillClipThumbnails() {
+  if (!dbStatements)
+    return
+  try {
+    for (const row of dbStatements.selectClipsWithoutThumb.all()) {
+      const filePath = path.join(CLIPS_DIR, path.basename(row.path))
+      const thumbFilename = clipThumbFilename(row.path)
+      if (await generateClipThumbnail(filePath, path.join(CLIPS_DIR, thumbFilename), row.duration_ms || 1000))
+        dbStatements.updateClipThumb.run(thumbFilename, row.id)
+    }
+  }
+  catch (err) {
+    console.error('[clips] failed to generate thumbnails:', err.message)
+  }
 }
 
 async function reconcileRecordingClips() {
@@ -1525,7 +1670,11 @@ async function reconcileRecordingClips() {
         await removeClipRow(row)
         continue
       }
-      dbStatements.finalizeClip.run(endedAt, durationMs, info.size, 'completed', row.id)
+      const thumbFilename = clipThumbFilename(row.path)
+      const thumbPath = await generateClipThumbnail(filePath, path.join(CLIPS_DIR, thumbFilename), durationMs)
+        ? thumbFilename
+        : null
+      dbStatements.finalizeClip.run(endedAt, durationMs, info.size, 'completed', thumbPath, row.id)
     }
   }
   catch (err) {
@@ -1553,6 +1702,8 @@ async function enforceClipLimits() {
           continue
         total -= Number(row.size_bytes || 0)
         await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
+        if (row.thumb_path)
+          await rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
       }
     }
   }
@@ -1775,6 +1926,7 @@ async function initMonitorStorage() {
   syncMonitors(entries)
   purgeOldActivity()
   enforceClipLimits().catch(() => {})
+  void backfillClipThumbnails()
 
   activityFlushTimer = setInterval(flushActivity, ACTIVITY_FLUSH_MS)
   activityFlushTimer.unref?.()
@@ -1818,7 +1970,20 @@ function getMonitorActivity(rawSource, query = {}) {
     to = now + 1
   }
   const monitor = source ? monitors.get(activityKey(source)) : null
-  if (!monitor) {
+  if (source && !monitor) {
+    return {
+      source,
+      status: 'inactive',
+      audioStatus: 'inactive',
+      bucket: bucketSeconds,
+      from,
+      to,
+      now,
+      points: [],
+      audio: [],
+    }
+  }
+  if (!dbStatements) {
     return {
       source,
       status: 'inactive',
@@ -1832,33 +1997,41 @@ function getMonitorActivity(rawSource, query = {}) {
     }
   }
   flushActivity()
-  const rows = bucketSeconds
-    ? dbStatements.selectActivityBuckets.all(from, bucketSeconds * 1000, bucketSeconds * 1000, from, monitor.key, from, to)
-    : dbStatements.selectActivity.all(monitor.key, from)
-  const points = []
-  const audio = []
-  let updatedAt
-  let audioUpdatedAt
+  let rows
+  if (bucketSeconds) {
+    const bucketMs = bucketSeconds * 1000
+    rows = monitor
+      ? dbStatements.selectActivityBuckets.all(from, bucketMs, bucketMs, from, monitor.key, from, to)
+      : dbStatements.selectActivityBucketsAll.all(from, bucketMs, bucketMs, from, from, to)
+  }
+  else {
+    rows = monitor
+      ? dbStatements.selectActivity.all(monitor.key, from)
+      : dbStatements.selectActivityAll.all(from, to)
+  }
+  const pointMap = new Map()
+  const audioMap = new Map()
   for (const row of rows) {
     const ts = bucketSeconds ? row.bucket_ts : row.ts
-    if (row.video !== null && row.video !== undefined) {
-      points.push([ts, row.video])
-      updatedAt = ts
-    }
-    if (row.audio !== null && row.audio !== undefined) {
-      audio.push([ts, row.audio])
-      audioUpdatedAt = ts
-    }
+    if (row.video !== null && row.video !== undefined)
+      pointMap.set(ts, Math.max(pointMap.get(ts) ?? -Infinity, row.video))
+    if (row.audio !== null && row.audio !== undefined)
+      audioMap.set(ts, Math.max(audioMap.get(ts) ?? -Infinity, row.audio))
   }
-  const audioStatus = !monitor.audioEnabled
-    ? 'disabled'
-    : monitor.hasAudio === false ? 'none' : monitor.status
+  const points = [...pointMap.entries()].sort((a, b) => a[0] - b[0])
+  const audio = [...audioMap.entries()].sort((a, b) => a[0] - b[0])
+  const updatedAt = points.length ? points[points.length - 1][0] : undefined
+  const audioUpdatedAt = audio.length ? audio[audio.length - 1][0] : undefined
+  const status = monitor ? monitor.status : (monitors.size ? 'running' : 'inactive')
+  const audioStatus = monitor
+    ? (!monitor.audioEnabled ? 'disabled' : monitor.hasAudio === false ? 'none' : monitor.status)
+    : (monitors.size ? 'running' : 'inactive')
   return {
     source,
-    status: monitor.status,
-    error: monitor.error || undefined,
+    status,
+    error: monitor?.error || undefined,
     audioStatus,
-    audioEnabled: monitor.audioEnabled,
+    audioEnabled: monitor ? monitor.audioEnabled : undefined,
     bucket: bucketSeconds,
     from,
     to,
@@ -1870,7 +2043,68 @@ function getMonitorActivity(rawSource, query = {}) {
   }
 }
 
+function parseClipQueryRange(query, now) {
+  const rawFrom = Number(query?.from)
+  const rawTo = Number(query?.to)
+  if (Number.isFinite(rawFrom) && Number.isFinite(rawTo) && rawTo > rawFrom)
+    return { from: rawFrom, to: rawTo }
+  return { from: now - 24 * 60 * 60 * 1000, to: now + 1 }
+}
+
+function clipDurationMs(row, now) {
+  if (row.status === 'recording')
+    return Math.max(0, now - row.started_at)
+  return row.duration_ms ?? Math.max(0, (row.ended_at ?? row.started_at) - row.started_at)
+}
+
 function getMonitorClips(rawSource, query = {}) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const now = Date.now()
+  const { from, to } = parseClipQueryRange(query, now)
+  const clips = []
+  if (dbStatements) {
+    const rows = source
+      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
+      : dbStatements.selectClipsByRange.all(to, from)
+    for (const row of rows) {
+      const recording = row.status === 'recording'
+      const endedAt = recording ? null : row.ended_at
+      clips.push({
+        id: row.id,
+        sourceId: row.source_id,
+        startedAt: row.started_at,
+        endedAt,
+        durationMs: clipDurationMs(row, now),
+        sizeBytes: row.size_bytes || 0,
+        status: row.status,
+        thumbnailUrl: row.thumb_path ? `/api/clips/${row.id}/thumb` : null,
+      })
+    }
+  }
+  return { source, from, to, now, clips }
+}
+
+function getSourceLabels() {
+  const labels = new Map()
+  const config = readStoredConfig()
+  if (config) {
+    config.streams.forEach((stream, index) => {
+      const id = activityKey(stream.source)
+      if (!labels.has(id))
+        labels.set(id, `Stream #${index + 1}`)
+    })
+  }
+  if (dbStatements) {
+    for (const row of dbStatements.selectSources.all()) {
+      if (labels.has(row.id))
+        continue
+      labels.set(row.id, `Stream #${labels.size + 1}`)
+    }
+  }
+  return labels
+}
+
+function getCalendarSummary(rawSource, query = {}) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const now = Date.now()
   const rawFrom = Number(query?.from)
@@ -1878,30 +2112,92 @@ function getMonitorClips(rawSource, query = {}) {
   let from
   let to
   if (Number.isFinite(rawFrom) && Number.isFinite(rawTo) && rawTo > rawFrom) {
-    from = rawFrom
-    to = rawTo
+    from = Math.floor(rawFrom)
+    to = Math.min(Math.floor(rawTo), from + 2 * 365 * 24 * 60 * 60 * 1000)
   }
   else {
-    to = now + 1
-    from = now - 24 * 60 * 60 * 1000
+    const year = new Date(now).getFullYear()
+    from = new Date(year, 0, 1).getTime()
+    to = new Date(year + 1, 0, 1).getTime()
   }
-  const clips = []
-  if (source && dbStatements) {
-    const rows = dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
-    for (const row of rows) {
+  const rawOffset = Number(query?.tzOffset)
+  const tzOffset = Number.isFinite(rawOffset) ? Math.min(840, Math.max(-840, Math.round(rawOffset))) : 0
+  const offsetMs = tzOffset * 60 * 1000
+  const dayKey = dayIndex => new Date(dayIndex * 86400000).toISOString().slice(0, 10)
+  const days = new Map()
+  const ensureDay = (key) => {
+    let entry = days.get(key)
+    if (!entry) {
+      entry = { date: key, clipCount: 0, durationMs: 0, maxVideo: null, maxAudio: null }
+      days.set(key, entry)
+    }
+    return entry
+  }
+  let totalClips = 0
+  if (dbStatements) {
+    const sourceId = source ? activityKey(source) : null
+    const clipRows = source
+      ? dbStatements.selectClipsBySourceRange.all(sourceId, to, from)
+      : dbStatements.selectClipsByRange.all(to, from)
+    for (const row of clipRows) {
+      const dayIndex = Math.floor((row.started_at - offsetMs) / 86400000)
+      const entry = ensureDay(dayKey(dayIndex))
+      entry.clipCount++
+      entry.durationMs += clipDurationMs(row, now)
+      totalClips++
+    }
+    const activityRows = source
+      ? dbStatements.selectActivityDayMaxSource.all(offsetMs, sourceId, from, to)
+      : dbStatements.selectActivityDayMaxAll.all(offsetMs, from, to)
+    for (const row of activityRows) {
+      const entry = ensureDay(dayKey(row.day_index))
+      if (row.video !== null && row.video !== undefined)
+        entry.maxVideo = Math.max(entry.maxVideo ?? -Infinity, row.video)
+      if (row.audio !== null && row.audio !== undefined)
+        entry.maxAudio = Math.max(entry.maxAudio ?? -Infinity, row.audio)
+    }
+  }
+  return {
+    source,
+    from,
+    to,
+    tzOffset,
+    now,
+    retentionDays: clipSettings.clipRetentionDays,
+    totalClips,
+    days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+  }
+}
+
+function getEvents(rawSource, query = {}) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const now = Date.now()
+  const { from, to } = parseClipQueryRange(query, now)
+  const events = []
+  if (dbStatements) {
+    const rows = source
+      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
+      : dbStatements.selectClipsByRange.all(to, from)
+    const labels = getSourceLabels()
+    for (const row of rows.sort((a, b) => b.started_at - a.started_at)) {
       const recording = row.status === 'recording'
-      const endedAt = recording ? null : row.ended_at
-      clips.push({
-        id: row.id,
+      events.push({
+        id: `clip-${row.id}`,
+        type: 'video',
+        clipId: row.id,
+        sourceId: row.source_id,
+        sourceLabel: labels.get(row.source_id) || 'Stream',
         startedAt: row.started_at,
-        endedAt,
-        durationMs: recording ? Math.max(0, now - row.started_at) : (row.duration_ms ?? Math.max(0, (endedAt ?? row.started_at) - row.started_at)),
+        endedAt: recording ? null : row.ended_at,
+        durationMs: clipDurationMs(row, now),
         sizeBytes: row.size_bytes || 0,
         status: row.status,
+        thumbnailUrl: row.thumb_path ? `/api/clips/${row.id}/thumb` : null,
+        videoUrl: `/api/clips/${row.id}/file`,
       })
     }
   }
-  return { source, from, to, now, clips }
+  return { source, from, to, now, events }
 }
 
 async function getFileSize(file) {
@@ -2081,6 +2377,24 @@ async function readJsonBody(req, limit = 16 * 1024) {
   }
 }
 
+async function serveClipThumbnail(req, res, filePath) {
+  let data
+  try {
+    data = await readFile(filePath)
+  }
+  catch {
+    sendJson(res, 404, { error: 'Thumbnail file not found' })
+    return
+  }
+  res.writeHead(200, {
+    'Content-Type': 'image/jpeg',
+    'Content-Length': data.length,
+    'Cache-Control': 'no-cache',
+    ...CORS_HEADERS,
+  })
+  res.end(req.method === 'HEAD' ? undefined : data)
+}
+
 async function serveClipFile(req, res, filePath) {
   let info
   try {
@@ -2226,6 +2540,20 @@ export async function handleRelayRequest(req, res) {
     return true
   }
 
+  if (pathname === '/api/calendar' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, getCalendarSummary(body?.source, body))
+    return true
+  }
+
+  if (pathname === '/api/events' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, getEvents(body?.source, body))
+    return true
+  }
+
   const clipFileMatch = pathname.match(/^\/api\/clips\/(\d+)\/file$/)
   if (clipFileMatch && (method === 'GET' || method === 'HEAD')) {
     await monitorReady
@@ -2235,6 +2563,18 @@ export async function handleRelayRequest(req, res) {
       return true
     }
     await serveClipFile(req, res, path.join(CLIPS_DIR, path.basename(row.path)))
+    return true
+  }
+
+  const clipThumbMatch = pathname.match(/^\/api\/clips\/(\d+)\/thumb$/)
+  if (clipThumbMatch && (method === 'GET' || method === 'HEAD')) {
+    await monitorReady
+    const row = dbStatements?.selectClipById.get(Number(clipThumbMatch[1]))
+    if (!row?.thumb_path) {
+      sendJson(res, 404, { error: 'Thumbnail not found' })
+      return true
+    }
+    await serveClipThumbnail(req, res, path.join(CLIPS_DIR, path.basename(row.thumb_path)))
     return true
   }
 
