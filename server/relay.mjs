@@ -674,10 +674,6 @@ function buildMonitorArgs(url, hasAudio, crop = null) {
     RTSP_TRANSPORT,
     '-timeout',
     '15000000',
-    '-skip_frame',
-    'nokey',
-    '-threads',
-    '1',
     '-i',
     url,
     '-map',
@@ -729,7 +725,7 @@ function queueActivityPoint(sourceId, kind, score) {
     row = { sourceId, ts, video: null, audio: null }
     pendingActivity.set(key, row)
   }
-  row[kind] = score
+  row[kind] = row[kind] === null ? score : Math.max(row[kind], score)
 }
 
 function addMonitorPoint(monitor, score) {
@@ -781,6 +777,14 @@ function buildClipArgs(monitor, filePath) {
     RTSP_TRANSPORT,
     '-timeout',
     '15000000',
+    '-fflags',
+    'nobuffer',
+    '-flags',
+    'low_delay',
+    '-analyzeduration',
+    '1000000',
+    '-probesize',
+    '500000',
     '-i',
     monitor.url,
     '-map',
@@ -822,6 +826,8 @@ function buildClipArgs(monitor, filePath) {
     args.push('-an')
   }
   args.push(
+    '-flush_packets',
+    '1',
     '-movflags',
     '+frag_keyframe+empty_moov+default_base_moof',
     '-f',

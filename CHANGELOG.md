@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.10.3] - 2026-12-23
+
+### Fixed
+
+- **Delayed clip recording detection**: the background monitor now decodes all frames (removed `-skip_frame nokey` and the single-thread limit), so video activity is evaluated every second instead of only at camera keyframes (which arrived irregularly every 1–7 s and delayed triggers).
+- **Recorder startup latency**: the clip recorder ffmpeg now uses low-latency RTSP input flags (`-fflags nobuffer -flags low_delay -analyzeduration 1000000 -probesize 500000`) and `-flush_packets 1`, so recording starts sooner.
+- **Activity score aggregation**: when several frames/audio blocks fall into the same second, the maximum score is stored instead of the last one, so short motion spikes are not lost in history or in clip trigger data.
+
 ## [1.10.2] - 2026-12-23
 
 ### Changed
@@ -293,6 +301,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.10.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.3
 [1.10.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.2
 [1.10.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.1
 [1.10.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.0

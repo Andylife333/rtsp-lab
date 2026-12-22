@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.10.2'
+export const APP_VERSION = '1.10.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.10.3',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Delayed clip recording detection: the background monitor now decodes all frames (removed -skip_frame nokey and the single-thread limit), so video activity is evaluated every second instead of only at camera keyframes (which arrived irregularly every 1–7 s and delayed triggers).',
+          'Recorder startup latency: the clip recorder ffmpeg now uses low-latency RTSP input flags (-fflags nobuffer -flags low_delay -analyzeduration 1000000 -probesize 500000) and -flush_packets 1, so recording starts sooner.',
+          'Activity score aggregation: when several frames/audio blocks fall into the same second, the maximum score is stored instead of the last one, so short motion spikes are not lost in history or in clip trigger data.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.10.2',
     date: '2026-12-23',
