@@ -101,7 +101,7 @@ A textarea with the storage as JSON — **read-only** (you can select and copy, 
 }
 ```
 
-Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor, Options and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop) and Options (video sensitivity and sound threshold). If the saved data has no `streams`, `sensitivity` or `soundThreshold`, they default to `[]`, `10` and `30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+The same JSON is stored in two places: the **server config** (SQLite table `config`, exposed via `GET/PUT /api/config`) is the source of truth, and the browser keeps a copy in `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) as a cache. `src/composables/useConfigSync.ts` (called from the default layout) loads the server config on page start — a fresh browser gets the saved streams from the server — and pushes any local change from Editor or Options back to the server with a short debounce. If the server has no config yet (first start after upgrade), the local browser config is uploaded to the server. If the saved data has no `streams`, `sensitivity` or `soundThreshold`, they default to `[]`, `10` and `30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
 
 ## Options (`src/pages/options.vue`)
 
@@ -112,11 +112,12 @@ Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (
 
 The timeline is fed by the relay, so monitoring works even when the browser window is closed:
 
-- `src/composables/useMonitorSync.ts` (called from the default layout) sends the unique stream entries `{ source, audio }` from storage to `POST /api/monitor/config` whenever the stream list or its audio setting changes (`audio: false` when the stream has `audio: "off"` in Editor). A fresh browser without local storage does not overwrite the monitor list already saved on the server.
+- The **server config** is the source of truth for streams and thresholds. When a config is saved via `PUT /api/config`, the relay rebuilds the monitor list from the unique streams (`audio: false` when the stream has `audio: "off"` in Editor) and starts, restarts or stops monitors as needed.
 - For each configured source the relay runs one lightweight background ffmpeg process (after an `ffprobe` check): RTSP over TCP, keyframes only (`-skip_frame nokey`), `fps=1`, scaled to 64×36 grayscale raw frames for video; if the source has an audio track, the same process also outputs mono 8 kHz `s16le` PCM through an extra pipe. Every second the new frame is compared with the previous one (percentage of pixels whose brightness changed by more than 24 levels, 0–100%) and the RMS of the second of audio is mapped from −60 dBFS (0%) to 0 dBFS (100%). Sources without audio are reported as `audioStatus: "none"`; when audio is turned off for the stream in Editor, the monitor runs video-only, clears stored sound history and reports `audioStatus: "disabled"` (the sound row stays empty) — neither affects video monitoring.
-- Each monitor keeps ring buffers of the last **60 minutes** (1 point per second) for both video (`points`) and audio (`audioPoints`), retries after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
+- Points are queued in memory, merged per source/second and flushed to **SQLite** every second (and before API queries and on shutdown); monitors retry after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
 - Monitors are independent of HLS playback and of open tabs: closing the browser keeps them running, and the timeline shows the history collected in the meantime when you come back.
-- Monitor sources, video and audio history are persisted to `<DATA_DIR>/monitor-state.json` (default `./data/monitor-state.json`, `/app/data/monitor-state.json` in Docker) every 10 s and on shutdown. The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so the configuration and history survive container restarts and rebuilds. Only scores/levels are stored — no audio samples are recorded.
+- **SQLite storage** lives in `<DATA_DIR>/activity.db` (default `./data/activity.db`, `/app/data/activity.db` in Docker). Tables: `config` (app config JSON), `sources` (monitored sources and audio flag), `activity` (`source_id`, `ts`, `video`, `audio` with a `(source_id, ts)` primary key and a `ts` index), and `events` (reserved for Stage 3 — event clips and notifications; the `DATA_DIR/clips` directory is created for future clip files). Raw 1-second points are kept for `ACTIVITY_RETENTION_DAYS` (default **30 days**, fractional values allowed) and purged on startup and every 10 minutes. `POST /api/activity` returns up to the last 60 minutes per request (the current timeline windows 5m/15m/60m). Only scores/levels are stored — no audio samples are recorded.
+- The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so config, sources, activity history and future clips survive container restarts and rebuilds. On first start after upgrading from v1.3–v1.4, the legacy `monitor-state.json` is imported into SQLite (sources, video and audio points) and renamed to `monitor-state.json.migrated`.
 - For fine-grained video activity the camera stream should have keyframes roughly once per second; with longer GOPs the frames between keyframes repeat and the video timeline is coarser.
 
 ## How it works
@@ -156,7 +157,7 @@ docker compose --env-file .env.development down          # stop and remove the c
 - Relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, `MONITOR_MAX_STREAMS`, etc.) are set in `docker-compose.yml` under `environment`.
 - Cameras on the local network are addressed by their IP (`rtsp://192.168.1.64:554/...`). An RTSP source running on the host itself is available from the container as `rtsp://host.docker.internal:8554/...` (mapped via `extra_hosts`).
 - Inside the container the server always listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the app is available on `APP_PORT` from the env file.
-- Background monitor config and activity history are stored in `/app/data/monitor-state.json` inside the named volume `rtsp-lab-data` (mounted at `/app/data`), so rebuilding the container does not lose them.
+- App config, monitor sources and activity history are stored in SQLite at `/app/data/activity.db` inside the named volume `rtsp-lab-data` (mounted at `/app/data`), so rebuilding the container does not lose them; `ACTIVITY_RETENTION_DAYS` (default 30) controls how long raw points are kept.
 
 ## Running locally without Docker
 
@@ -183,21 +184,24 @@ pnpm test         # Vitest
 | `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                                                                                 |
 | `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                                                                     |
 | `GET`    | `/api/health`                                   | `{ ok: true, streams: N, monitors: M }`                                                                                                                                                                                    |
+| `GET`    | `/api/config`                                   | `{ config: { streams, sensitivity, soundThreshold } \| null, updatedAt }` — server config (source of truth)                                                                                                                |
+| `PUT`    | `/api/config`                                   | `{ streams, sensitivity, soundThreshold }` → normalizes and saves config, rebuilds monitor list, returns `{ config, updatedAt, sources, active, max }`                                                                     |
 | `GET`    | `/api/monitor/config`                           | `{ sources: [...], entries: [{ source, audio }], active: N, max: MONITOR_MAX_STREAMS }` — background monitor sources                                                                                                       |
-| `POST`   | `/api/monitor/config`                           | `{ "sources": [{ "source": "rtsp://...", "audio": true }] }` (plain strings are also accepted, `audio` defaults to `true`) → replaces the monitored list (starts/stops background monitors, persists state)                |
+| `POST`   | `/api/monitor/config`                           | `{ "sources": [{ "source": "rtsp://...", "audio": true }] }` (plain strings are also accepted, `audio` defaults to `true`) → replaces the monitored list directly (legacy/compat endpoint; `PUT /api/config` is preferred) |
 | `POST`   | `/api/activity`                                 | `{ "source": "rtsp://...", "window": 900 }` → `{ source, status, error?, audioStatus, audioEnabled, window, now, updatedAt, audioUpdatedAt, points: [[timestampMs, percent], ...], audio: [[timestampMs, percent], ...] }` |
 | `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                                                                  |
 
-Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`), `MONITOR_MAX_STREAMS` (`8`), `MONITOR_RETRY_MS` (`5000`), `DATA_DIR` (`./data`; `/app/data` in Docker).
+Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`), `MONITOR_MAX_STREAMS` (`8`), `MONITOR_RETRY_MS` (`5000`), `ACTIVITY_RETENTION_DAYS` (`30`), `DATA_DIR` (`./data`; `/app/data` in Docker).
 
 ## Project structure
 
 ```
 .env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333
 .env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010
-data/               runtime data (ignored by git): monitor-state.json with monitor sources and activity history
+data/               runtime data (ignored by git): activity.db (SQLite: config, sources, activity, events),
+                    clips/ (reserved for future Stage 3 clips)
 server/
-  relay.mjs         RTSP → HLS relay + background activity monitors (middleware + API)
+  relay.mjs         RTSP → HLS relay + background monitors + SQLite storage (middleware + API)
   index.mjs         standalone server: dist/ + relay
 scripts/
   sync-version.mjs  generates src/generated/app-version.ts from package.json and CHANGELOG.md
@@ -208,7 +212,7 @@ src/
   main.ts           entry point (ViteSSG + module installation)
   components/       components, auto-imported (ActivityTimeline.vue — Main video and sound heatmaps)
   composables/      composables, auto-imported (dark.ts — dark theme, useStreamPlayer.ts — stream playback,
-                    useMonitorSync.ts — syncs stream sources to background monitors)
+                    useConfigSync.ts — syncs app config with the server)
   generated/        app-version.ts — auto-generated APP_VERSION and CHANGELOG (do not edit manually)
   layouts/          default.vue (header: Rtsp-lab + version, menu, RouterView) and 404.vue
   modules/          app modules (i18n, pinia, nprogress, pwa)

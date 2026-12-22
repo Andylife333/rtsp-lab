@@ -17,6 +17,7 @@ services:
       # STREAM_IDLE_TIMEOUT_MS: 60000
       # MAX_STREAMS: 6
       # MONITOR_MAX_STREAMS: 8
+      # ACTIVITY_RETENTION_DAYS: 30
     extra_hosts:
       # RTSP sources on the host itself are reachable from the container as rtsp://host.docker.internal:8554/...
       - 'host.docker.internal:host-gateway'

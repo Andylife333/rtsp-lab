@@ -3,10 +3,11 @@
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
@@ -21,8 +22,14 @@ const HLS_TIME = 1
 const HLS_LIST_SIZE = 6
 const BASE_DIR = path.join(tmpdir(), 'rtsp-lab-streams')
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
-const MONITOR_STATE_FILE = path.join(DATA_DIR, 'monitor-state.json')
-const ACTIVITY_MAX_AGE_MS = 60 * 60 * 1000
+const ACTIVITY_DB_FILE = path.join(DATA_DIR, 'activity.db')
+const CLIPS_DIR = path.join(DATA_DIR, 'clips')
+// Legacy state file from v1.3–v1.4, imported into SQLite once and renamed
+const LEGACY_MONITOR_STATE_FILE = path.join(DATA_DIR, 'monitor-state.json')
+const ACTIVITY_MAX_WINDOW_MS = 60 * 60 * 1000
+const ACTIVITY_RETENTION_MS = Math.max(1000, (Number(process.env.ACTIVITY_RETENTION_DAYS) || 30) * 24 * 60 * 60 * 1000)
+const ACTIVITY_FLUSH_MS = 1000
+const ACTIVITY_MAINTENANCE_MS = 10 * 60 * 1000
 const MONITOR_WIDTH = 64
 const MONITOR_HEIGHT = 36
 const MONITOR_FRAME_SIZE = MONITOR_WIDTH * MONITOR_HEIGHT
@@ -30,7 +37,8 @@ const MONITOR_PIXEL_DELTA = 24
 const MONITOR_AUDIO_RATE = 8000
 const MONITOR_AUDIO_BYTES_PER_SECOND = MONITOR_AUDIO_RATE * 2
 const MONITOR_AUDIO_FLOOR_DB = -60
-const MONITOR_SAVE_DELAY_MS = 10_000
+const DEFAULT_SENSITIVITY = 10
+const DEFAULT_SOUND_THRESHOLD = 30
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
@@ -44,7 +52,7 @@ const QUALITY_PROFILES = {
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 }
 
@@ -52,13 +60,21 @@ const CORS_HEADERS = {
 const streams = new Map()
 
 // Background activity monitors (one lightweight ffmpeg process per configured source).
-// They keep running even when no browser is open, and the state is persisted to DATA_DIR.
+// They keep running even when no browser is open; config and history live in SQLite (DATA_DIR).
 /** @type {Map<string, any>} */
 const monitors = new Map()
 /** @type {Array<{ source: string, audio: boolean }>} */
 let monitorSourceList = []
-/** @type {ReturnType<typeof setTimeout> | null} */
-let monitorSaveTimer = null
+/** @type {DatabaseSync | null} */
+let db = null
+/** @type {Record<string, any> | null} */
+let dbStatements = null
+/** @type {Map<string, { sourceId: string, ts: number, video: number | null, audio: number | null }>} */
+const pendingActivity = new Map()
+/** @type {ReturnType<typeof setInterval> | null} */
+let activityFlushTimer = null
+/** @type {ReturnType<typeof setInterval> | null} */
+let activityMaintenanceTimer = null
 let monitorsStopping = false
 /** @type {Promise<void>} */
 let monitorReady = Promise.resolve()
@@ -549,7 +565,7 @@ function activityKey(url) {
 }
 
 function sanitizeActivityPoints(raw) {
-  const cutoff = Date.now() - ACTIVITY_MAX_AGE_MS
+  const cutoff = Date.now() - ACTIVITY_RETENTION_MS
   const bySecond = new Map()
   if (Array.isArray(raw)) {
     for (const item of raw) {
@@ -621,27 +637,23 @@ function monitorActivityPercent(prev, cur) {
   return Math.round((changed / MONITOR_FRAME_SIZE) * 10000) / 100
 }
 
-function pushMonitorPoint(points, score) {
-  const now = Date.now()
-  const second = Math.floor(now / 1000) * 1000
-  const last = points.at(-1)
-  if (last && last[0] === second)
-    last[1] = score
-  else
-    points.push([second, score])
-  const cutoff = now - ACTIVITY_MAX_AGE_MS
-  while (points.length && points[0][0] < cutoff)
-    points.shift()
-  scheduleMonitorPersist()
-  return now
+function queueActivityPoint(sourceId, kind, score) {
+  const ts = Math.floor(Date.now() / 1000) * 1000
+  const key = `${sourceId}|${ts}`
+  let row = pendingActivity.get(key)
+  if (!row) {
+    row = { sourceId, ts, video: null, audio: null }
+    pendingActivity.set(key, row)
+  }
+  row[kind] = score
 }
 
 function addMonitorPoint(monitor, score) {
-  monitor.updatedAt = pushMonitorPoint(monitor.points, score)
+  queueActivityPoint(monitor.key, 'video', score)
 }
 
 function addMonitorAudioPoint(monitor, score) {
-  monitor.audioUpdatedAt = pushMonitorPoint(monitor.audioPoints, score)
+  queueActivityPoint(monitor.key, 'audio', score)
 }
 
 function monitorAudioPercent(block) {
@@ -800,7 +812,7 @@ function restartMonitorProcess(monitor) {
     startMonitorProcess(monitor)
 }
 
-function ensureMonitor(entry, points = [], audioPoints = []) {
+function ensureMonitor(entry) {
   const key = activityKey(entry.source)
   const audioEnabled = entry.audio !== false
   let monitor = monitors.get(key)
@@ -819,31 +831,22 @@ function ensureMonitor(entry, points = [], audioPoints = []) {
       audioBuf: Buffer.alloc(0),
       hasAudio: null,
       stderr: [],
-      points: sanitizeActivityPoints(points),
-      updatedAt: Date.now(),
-      audioPoints: audioEnabled ? sanitizeActivityPoints(audioPoints) : [],
-      audioUpdatedAt: 0,
       stopping: false,
     }
     monitors.set(key, monitor)
-  }
-  else {
-    monitor.stopping = false
-    if (monitor.audioEnabled !== audioEnabled) {
-      monitor.audioEnabled = audioEnabled
-      if (!audioEnabled) {
-        monitor.audioPoints = []
-        monitor.audioUpdatedAt = 0
-        monitor.audioBuf = Buffer.alloc(0)
-      }
-      restartMonitorProcess(monitor)
-      return monitor
-    }
-    if (!monitor.proc && !monitor.restartTimer && !monitor.probing)
-      startMonitorProcess(monitor)
+    startMonitorProcess(monitor)
     return monitor
   }
-  startMonitorProcess(monitor)
+  monitor.stopping = false
+  if (monitor.audioEnabled !== audioEnabled) {
+    monitor.audioEnabled = audioEnabled
+    if (!audioEnabled)
+      monitor.audioBuf = Buffer.alloc(0)
+    restartMonitorProcess(monitor)
+    return monitor
+  }
+  if (!monitor.proc && !monitor.restartTimer && !monitor.probing)
+    startMonitorProcess(monitor)
   return monitor
 }
 
@@ -860,6 +863,39 @@ function stopMonitor(key) {
     killQuietly(monitor.proc)
   monitor.proc = null
   monitors.delete(key)
+}
+
+function clearSourceAudio(sourceId) {
+  for (const [key, row] of [...pendingActivity.entries()]) {
+    if (row.sourceId !== sourceId)
+      continue
+    row.audio = null
+    if (row.video === null)
+      pendingActivity.delete(key)
+  }
+  try {
+    dbStatements?.clearSourceAudio.run(sourceId)
+  }
+  catch (err) {
+    console.error('[activity] failed to clear audio history:', err.message)
+  }
+}
+
+function deleteSourceData(sourceId) {
+  for (const [key, row] of [...pendingActivity.entries()]) {
+    if (row.sourceId === sourceId)
+      pendingActivity.delete(key)
+  }
+  if (!dbStatements)
+    return
+  try {
+    dbStatements.deleteSourceActivity.run(sourceId)
+    dbStatements.deleteSourceEvents.run(sourceId)
+    dbStatements.deleteSource.run(sourceId)
+  }
+  catch (err) {
+    console.error('[activity] failed to delete source data:', err.message)
+  }
 }
 
 function normalizeMonitorEntries(rawSources) {
@@ -892,77 +928,338 @@ function normalizeMonitorEntries(rawSources) {
   return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
 }
 
-function syncMonitors(entries, savedActivity = null) {
-  const monitorLimit = Math.max(0, MONITOR_MAX_STREAMS)
-  const limited = entries.slice(0, monitorLimit)
+function syncMonitors(entries) {
+  if (!dbStatements)
+    return
+  const limited = entries.slice(0, Math.max(0, MONITOR_MAX_STREAMS))
   monitorSourceList = limited
   const wanted = new Set(limited.map(entry => activityKey(entry.source)))
   for (const key of [...monitors.keys()]) {
     if (!wanted.has(key))
       stopMonitor(key)
   }
+  const existingIds = dbStatements.selectSourceIds.all().map(row => row.id)
+  for (const id of existingIds) {
+    if (!wanted.has(id))
+      deleteSourceData(id)
+  }
+  const now = Date.now()
   for (const entry of limited) {
-    const key = activityKey(entry.source)
-    const saved = savedActivity && typeof savedActivity[key] === 'object' ? savedActivity[key] : null
-    ensureMonitor(entry, saved?.points || [], saved?.audioPoints || [])
+    const id = activityKey(entry.source)
+    dbStatements.upsertSource.run(id, entry.source, entry.audio ? 1 : 0, now, now)
+    if (!entry.audio)
+      clearSourceAudio(id)
+    ensureMonitor(entry)
   }
 }
 
-function serializeMonitorState() {
-  const activity = {}
-  for (const monitor of monitors.values()) {
-    activity[monitor.key] = {
-      updatedAt: monitor.updatedAt || null,
-      points: monitor.points,
-      audioEnabled: monitor.audioEnabled,
-      audioUpdatedAt: monitor.audioUpdatedAt || null,
-      audioPoints: monitor.audioPoints,
-    }
-  }
-  return {
-    version: 1,
-    savedAt: Date.now(),
-    sources: monitorSourceList
-      .filter(entry => monitors.has(activityKey(entry.source)))
-      .map(entry => ({ source: entry.source, audio: entry.audio })),
-    activity,
+// ── SQLite storage: config, sources, activity, future events/clips ───────
+
+function initSchema() {
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      data TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sources (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL UNIQUE,
+      audio_enabled INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS activity (
+      source_id TEXT NOT NULL,
+      ts INTEGER NOT NULL,
+      video REAL,
+      audio REAL,
+      PRIMARY KEY (source_id, ts)
+    ) WITHOUT ROWID;
+
+    CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(ts);
+
+    -- Reserved for Stage 3: motion/sound events, clip files in DATA_DIR/clips, notifications
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id TEXT NOT NULL,
+      ts INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      score REAL,
+      value REAL,
+      clip_path TEXT,
+      meta TEXT,
+      notified_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_events_source_ts ON events(source_id, ts);
+  `)
+}
+
+function prepareDbStatements() {
+  dbStatements = {
+    selectSourceIds: db.prepare('SELECT id FROM sources'),
+    selectSources: db.prepare('SELECT id, source, audio_enabled FROM sources ORDER BY created_at, id'),
+    upsertSource: db.prepare(`
+      INSERT INTO sources (id, source, audio_enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        source = excluded.source,
+        audio_enabled = excluded.audio_enabled,
+        updated_at = excluded.updated_at
+    `),
+    deleteSource: db.prepare('DELETE FROM sources WHERE id = ?'),
+    deleteSourceActivity: db.prepare('DELETE FROM activity WHERE source_id = ?'),
+    deleteSourceEvents: db.prepare('DELETE FROM events WHERE source_id = ?'),
+    clearSourceAudio: db.prepare('UPDATE activity SET audio = NULL WHERE source_id = ?'),
+    upsertActivity: db.prepare(`
+      INSERT INTO activity (source_id, ts, video, audio)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(source_id, ts) DO UPDATE SET
+        video = COALESCE(excluded.video, activity.video),
+        audio = COALESCE(excluded.audio, activity.audio)
+    `),
+    selectActivity: db.prepare('SELECT ts, video, audio FROM activity WHERE source_id = ? AND ts >= ? ORDER BY ts'),
+    purgeActivity: db.prepare('DELETE FROM activity WHERE ts < ?'),
+    purgeEvents: db.prepare('DELETE FROM events WHERE ts < ?'),
+    getConfig: db.prepare('SELECT data, updated_at FROM config WHERE id = 1'),
+    upsertConfig: db.prepare(`
+      INSERT INTO config (id, data, updated_at)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+    `),
   }
 }
 
-async function saveMonitorState() {
+function dbTransaction(fn) {
+  db.exec('BEGIN IMMEDIATE')
   try {
-    await mkdir(DATA_DIR, { recursive: true })
-    const tmp = `${MONITOR_STATE_FILE}.tmp`
-    await writeFile(tmp, JSON.stringify(serializeMonitorState()), { encoding: 'utf8', mode: 0o600 })
-    await rename(tmp, MONITOR_STATE_FILE)
+    fn()
+    db.exec('COMMIT')
   }
   catch (err) {
-    console.error('[monitor] failed to save state:', err.message)
+    try {
+      db.exec('ROLLBACK')
+    }
+    catch {}
+    throw err
   }
 }
 
-function scheduleMonitorPersist() {
-  if (monitorSaveTimer)
+function flushActivity() {
+  if (!db || !dbStatements || !pendingActivity.size)
     return
-  monitorSaveTimer = setTimeout(() => {
-    monitorSaveTimer = null
-    saveMonitorState()
-  }, MONITOR_SAVE_DELAY_MS)
-  monitorSaveTimer.unref?.()
+  const rows = [...pendingActivity.values()]
+  pendingActivity.clear()
+  try {
+    dbTransaction(() => {
+      for (const row of rows)
+        dbStatements.upsertActivity.run(row.sourceId, row.ts, row.video, row.audio)
+    })
+  }
+  catch (err) {
+    console.error('[activity] failed to flush points:', err.message)
+    for (const row of rows) {
+      const key = `${row.sourceId}|${row.ts}`
+      if (!pendingActivity.has(key))
+        pendingActivity.set(key, row)
+    }
+  }
 }
 
-async function loadMonitorState() {
+function purgeOldActivity() {
+  if (!dbStatements)
+    return
+  const cutoff = Date.now() - ACTIVITY_RETENTION_MS
   try {
-    const raw = await readFile(MONITOR_STATE_FILE, 'utf8')
+    dbStatements.purgeActivity.run(cutoff)
+    dbStatements.purgeEvents.run(cutoff)
+  }
+  catch (err) {
+    console.error('[activity] retention cleanup failed:', err.message)
+  }
+}
+
+function clampPercent(value, fallback) {
+  const n = Number(value)
+  if (!Number.isFinite(n))
+    return fallback
+  return Math.min(100, Math.max(1, Math.round(n)))
+}
+
+function normalizeCropRect(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return null
+  const x = Number(raw.x)
+  const y = Number(raw.y)
+  const w = Number(raw.w)
+  const h = Number(raw.h)
+  if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0)
+    return null
+  const cx = Math.min(1, Math.max(0, x))
+  const cy = Math.min(1, Math.max(0, y))
+  const cw = Math.min(w, 1 - cx)
+  const ch = Math.min(h, 1 - cy)
+  if (cw <= 0 || ch <= 0)
+    return null
+  const round4 = value => Math.round(value * 10000) / 10000
+  return { x: round4(cx), y: round4(cy), w: round4(cw), h: round4(ch) }
+}
+
+function normalizeAppConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    throw new RelayError(400, 'Invalid config: expected an object')
+  const rawStreams = Array.isArray(raw.streams) ? raw.streams : []
+  if (rawStreams.length > 100)
+    throw new RelayError(400, 'Too many streams in config')
+  const streams = []
+  for (const item of rawStreams) {
+    if (!item || typeof item !== 'object' || typeof item.source !== 'string')
+      continue
+    let source
+    try {
+      source = parseRtspUrl(item.source)
+    }
+    catch {
+      throw new RelayError(400, 'Invalid stream source in config')
+    }
+    streams.push({
+      source,
+      quality: typeof item.quality === 'string' ? item.quality : '',
+      audio: item.audio === 'off' ? 'off' : 'on',
+      crop: normalizeCropRect(item.crop),
+    })
+  }
+  return {
+    streams,
+    sensitivity: clampPercent(raw.sensitivity, DEFAULT_SENSITIVITY),
+    soundThreshold: clampPercent(raw.soundThreshold, DEFAULT_SOUND_THRESHOLD),
+  }
+}
+
+function deriveEntriesFromConfig(config) {
+  const bySource = new Map()
+  for (const stream of config.streams || []) {
+    const source = stream.source.trim()
+    if (!source)
+      continue
+    const audio = stream.audio !== 'off'
+    bySource.set(source, (bySource.get(source) ?? false) || audio)
+  }
+  return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
+}
+
+function readStoredConfig() {
+  if (!dbStatements)
+    return null
+  const row = dbStatements.getConfig.get()
+  if (!row?.data)
+    return null
+  try {
+    return normalizeAppConfig(JSON.parse(row.data))
+  }
+  catch (err) {
+    console.error('[config] invalid stored config:', err.message)
+    return null
+  }
+}
+
+function getAppConfigResponse() {
+  if (!dbStatements)
+    return { config: null, updatedAt: null }
+  const row = dbStatements.getConfig.get()
+  if (!row?.data)
+    return { config: null, updatedAt: null }
+  try {
+    return { config: normalizeAppConfig(JSON.parse(row.data)), updatedAt: row.updated_at }
+  }
+  catch {
+    return { config: null, updatedAt: null }
+  }
+}
+
+async function saveAppConfig(rawConfig) {
+  await monitorReady
+  const config = normalizeAppConfig(rawConfig)
+  const now = Date.now()
+  dbStatements.upsertConfig.run(JSON.stringify(config), now)
+  syncMonitors(deriveEntriesFromConfig(config))
+  return {
+    config,
+    updatedAt: now,
+    sources: monitorSourceList.map(entry => entry.source),
+    active: monitors.size,
+    max: MONITOR_MAX_STREAMS,
+  }
+}
+
+async function migrateLegacyMonitorState() {
+  try {
+    const raw = await readFile(LEGACY_MONITOR_STATE_FILE, 'utf8')
     const parsed = JSON.parse(raw)
     const entries = normalizeMonitorEntries(parsed?.sources)
-    const activity = parsed?.activity && typeof parsed.activity === 'object' ? parsed.activity : {}
-    syncMonitors(entries, activity)
+    const legacyActivity = parsed?.activity && typeof parsed.activity === 'object' ? parsed.activity : {}
+    const hasConfig = Boolean(dbStatements.getConfig.get())
+    const sourceCount = dbStatements.selectSourceIds.all().length
+    if (!hasConfig && sourceCount === 0 && (entries.length || Object.keys(legacyActivity).length)) {
+      const now = Date.now()
+      dbTransaction(() => {
+        for (const entry of entries) {
+          const id = activityKey(entry.source)
+          dbStatements.upsertSource.run(id, entry.source, entry.audio ? 1 : 0, now, now)
+          const saved = legacyActivity[id]
+          if (!saved || typeof saved !== 'object')
+            continue
+          const byTs = new Map()
+          for (const [ts, value] of sanitizeActivityPoints(saved.points))
+            byTs.set(ts, { ts, video: value, audio: null })
+          for (const [ts, value] of sanitizeActivityPoints(saved.audioPoints)) {
+            const row = byTs.get(ts) || { ts, video: null, audio: null }
+            row.audio = value
+            byTs.set(ts, row)
+          }
+          for (const row of byTs.values())
+            dbStatements.upsertActivity.run(id, row.ts, row.video, row.audio)
+        }
+      })
+      console.log(`[activity] migrated legacy monitor-state.json: ${entries.length} source(s)`)
+    }
+    await rename(LEGACY_MONITOR_STATE_FILE, `${LEGACY_MONITOR_STATE_FILE}.migrated`).catch(() => {})
   }
   catch (err) {
     if (err.code !== 'ENOENT')
-      console.error('[monitor] failed to load state:', err.message)
+      console.error('[activity] legacy migration failed:', err.message)
   }
+}
+
+async function initMonitorStorage() {
+  await mkdir(DATA_DIR, { recursive: true })
+  await mkdir(CLIPS_DIR, { recursive: true })
+  db = new DatabaseSync(ACTIVITY_DB_FILE)
+  initSchema()
+  prepareDbStatements()
+  await migrateLegacyMonitorState()
+
+  const storedConfig = readStoredConfig()
+  let entries
+  if (storedConfig)
+    entries = deriveEntriesFromConfig(storedConfig)
+  else
+    entries = dbStatements.selectSources.all().map(row => ({ source: row.source, audio: Boolean(row.audio_enabled) }))
+  syncMonitors(entries)
+  purgeOldActivity()
+
+  activityFlushTimer = setInterval(flushActivity, ACTIVITY_FLUSH_MS)
+  activityFlushTimer.unref?.()
+  activityMaintenanceTimer = setInterval(purgeOldActivity, ACTIVITY_MAINTENANCE_MS)
+  activityMaintenanceTimer.unref?.()
 }
 
 async function applyMonitorConfig(rawSources) {
@@ -972,11 +1269,6 @@ async function applyMonitorConfig(rawSources) {
   const valid = normalizeMonitorEntries(rawSources)
   monitorsStopping = false
   syncMonitors(valid)
-  if (monitorSaveTimer) {
-    clearTimeout(monitorSaveTimer)
-    monitorSaveTimer = null
-  }
-  await saveMonitorState()
   return {
     sources: monitorSourceList.map(entry => entry.source),
     entries: monitorSourceList,
@@ -987,13 +1279,29 @@ async function applyMonitorConfig(rawSources) {
 
 function getMonitorActivity(rawSource, rawWindow) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
-  const windowSeconds = Math.min(ACTIVITY_MAX_AGE_MS / 1000, Math.max(60, Number(rawWindow) || 900))
+  const windowSeconds = Math.min(ACTIVITY_MAX_WINDOW_MS / 1000, Math.max(60, Number(rawWindow) || 900))
   const now = Date.now()
   const monitor = source ? monitors.get(activityKey(source)) : null
   if (!monitor) {
     return { source, status: 'inactive', audioStatus: 'inactive', window: windowSeconds, now, points: [], audio: [] }
   }
+  flushActivity()
   const from = now - windowSeconds * 1000
+  const rows = dbStatements.selectActivity.all(monitor.key, from)
+  const points = []
+  const audio = []
+  let updatedAt
+  let audioUpdatedAt
+  for (const row of rows) {
+    if (row.video !== null && row.video !== undefined) {
+      points.push([row.ts, row.video])
+      updatedAt = row.ts
+    }
+    if (row.audio !== null && row.audio !== undefined) {
+      audio.push([row.ts, row.audio])
+      audioUpdatedAt = row.ts
+    }
+  }
   const audioStatus = !monitor.audioEnabled
     ? 'disabled'
     : monitor.hasAudio === false ? 'none' : monitor.status
@@ -1005,10 +1313,10 @@ function getMonitorActivity(rawSource, rawWindow) {
     audioEnabled: monitor.audioEnabled,
     window: windowSeconds,
     now,
-    updatedAt: monitor.updatedAt,
-    audioUpdatedAt: monitor.audioUpdatedAt || undefined,
-    points: monitor.points.filter(point => point[0] >= from),
-    audio: monitor.audioEnabled ? monitor.audioPoints.filter(point => point[0] >= from) : [],
+    updatedAt,
+    audioUpdatedAt,
+    points,
+    audio,
   }
 }
 
@@ -1024,11 +1332,23 @@ export async function stopAllMonitors() {
       killQuietly(monitor.proc)
     monitor.proc = null
   }
-  if (monitorSaveTimer) {
-    clearTimeout(monitorSaveTimer)
-    monitorSaveTimer = null
+  if (activityFlushTimer) {
+    clearInterval(activityFlushTimer)
+    activityFlushTimer = null
   }
-  await saveMonitorState()
+  if (activityMaintenanceTimer) {
+    clearInterval(activityMaintenanceTimer)
+    activityMaintenanceTimer = null
+  }
+  flushActivity()
+  if (db) {
+    try {
+      db.close()
+    }
+    catch {}
+    db = null
+    dbStatements = null
+  }
 }
 
 export function killAllMonitorsSync() {
@@ -1041,8 +1361,8 @@ export function killAllMonitorsSync() {
   }
 }
 
-monitorReady = loadMonitorState().catch((err) => {
-  console.error('[monitor] init failed:', err.message)
+monitorReady = initMonitorStorage().catch((err) => {
+  console.error('[monitor] init failed:', err.status ? err.message : err)
 })
 
 export async function stopAllStreams() {
@@ -1116,6 +1436,19 @@ export async function handleRelayRequest(req, res) {
 
   if (pathname === '/api/health' && method === 'GET') {
     sendJson(res, 200, { ok: true, streams: streams.size, monitors: monitors.size })
+    return true
+  }
+
+  if (pathname === '/api/config' && method === 'GET') {
+    await monitorReady
+    sendJson(res, 200, getAppConfigResponse())
+    return true
+  }
+
+  if (pathname === '/api/config' && (method === 'PUT' || method === 'POST')) {
+    const body = await readJsonBody(req, 64 * 1024)
+    await monitorReady
+    sendJson(res, 200, await saveAppConfig(body))
     return true
   }
 

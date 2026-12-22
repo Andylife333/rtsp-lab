@@ -4,6 +4,27 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.5.0] - 2026-12-22
+
+Stage 1 of background history: server-side config and SQLite activity storage.
+
+### Added
+
+- **SQLite activity storage** (`<DATA_DIR>/activity.db`, mounted in the `rtsp-lab-data` volume at `/app/data`):
+  - `config` — app config JSON (streams, sensitivity, soundThreshold);
+  - `sources` — monitored sources and their audio flag;
+  - `activity` — video and sound points (`source_id`, `ts`, `video`, `audio`) with a `(source_id, ts)` primary key and a timestamp index;
+  - `events` (reserved for Stage 3: event clips and notifications) and a `clips/` directory created in `DATA_DIR` for future media files.
+- **Server-side config API**: `GET /api/config` and `PUT /api/config`. The server config is now the source of truth: on page load the client applies it (so a fresh browser gets the saved streams), and local changes (Editor, Options) are pushed automatically with a short debounce via the new `useConfigSync` composable. The old `localStorage` data is uploaded to the server if no server config exists yet.
+- **Retention**: `ACTIVITY_RETENTION_DAYS` (default `30`, fractional values allowed) controls how long raw 1-second video/audio points are kept; cleanup runs on startup and every 10 minutes.
+- **Writes**: monitor points are queued in memory, merged per source/second and flushed to SQLite every second and on shutdown.
+
+### Changed
+
+- Replaced `monitor-state.json` persistence with SQLite. On first start the legacy `monitor-state.json` is imported into the database (sources, video and audio history) and renamed to `monitor-state.json.migrated`.
+- Activity queries now read from SQLite (up to the last 60 minutes per request as before); monitor config and stream config survive container restarts and are independent of open browsers.
+- Docker Compose comment for `ACTIVITY_RETENTION_DAYS`; README, About and API docs updated.
+
 ## [1.4.1] - 2026-12-22
 
 ### Fixed
@@ -138,6 +159,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.5.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.5.0
 [1.4.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.3.0
