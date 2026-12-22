@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.7.2'
+export const APP_VERSION = '1.8.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.8.0',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Video activity analysis over the crop ROI: the relay now receives each stream\'s crop rectangle from the server config and uses it as the region of interest for the background monitor. The ffmpeg filter converts the frame to grayscale, applies crop=iw*w:ih*h:iw*x:ih*y (when crop is set) and only then scales to 64×36, so frame-change scores are computed only over the cropped area. Streams without crop keep full-frame analysis; audio analysis is unaffected.',
+          'Changing crop in Editor restarts the monitor for that source with the new ROI (existing points are kept as-is); for duplicate streams sharing one source, the crop of the first stream is used.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.7.2',
     date: '2026-12-22',

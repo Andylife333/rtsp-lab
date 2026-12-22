@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.8.0] - 2026-12-22
+
+### Added
+
+- **Video activity analysis over the crop ROI**: the relay now receives each stream's `crop` rectangle from the server config and uses it as the region of interest for the background monitor. The ffmpeg filter converts the frame to grayscale, applies `crop=iw*w:ih*h:iw*x:ih*y` (when `crop` is set) and only then scales to 64×36, so frame-change scores are computed only over the cropped area. Streams without `crop` keep full-frame analysis; audio analysis is unaffected.
+- Changing `crop` in Editor restarts the monitor for that source with the new ROI (existing points are kept as-is); for duplicate streams sharing one source, the crop of the first stream is used.
+
 ## [1.7.2] - 2026-12-22
 
 ### Changed
@@ -225,6 +232,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.8.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.0
 [1.7.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.2
 [1.7.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.1
 [1.7.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.0

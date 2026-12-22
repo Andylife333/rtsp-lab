@@ -638,7 +638,11 @@ function sanitizeActivityPoints(raw) {
   return [...bySecond.values()].sort((a, b) => a[0] - b[0])
 }
 
-function buildMonitorArgs(url, hasAudio) {
+function buildMonitorArgs(url, hasAudio, crop = null) {
+  const filters = ['format=gray']
+  if (crop)
+    filters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
+  filters.push('fps=1', `scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT}`)
   const args = [
     '-hide_banner',
     '-loglevel',
@@ -658,7 +662,7 @@ function buildMonitorArgs(url, hasAudio) {
     '0:v:0',
     '-an',
     '-vf',
-    `fps=1,scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT},format=gray`,
+    filters.join(','),
     '-f',
     'rawvideo',
     '-pix_fmt',
@@ -813,7 +817,7 @@ async function startMonitorProcess(monitor) {
 
   let proc
   try {
-    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio), {
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio, monitor.crop), {
       windowsHide: true,
       stdio: withAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
     })
@@ -875,15 +879,25 @@ function restartMonitorProcess(monitor) {
     startMonitorProcess(monitor)
 }
 
+function sameCropRect(a, b) {
+  if (!a && !b)
+    return true
+  if (!a || !b)
+    return false
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+}
+
 function ensureMonitor(entry) {
   const key = activityKey(entry.source)
   const audioEnabled = entry.audio !== false
+  const crop = normalizeCropRect(entry.crop)
   let monitor = monitors.get(key)
   if (!monitor) {
     monitor = {
       key,
       url: entry.source,
       audioEnabled,
+      crop,
       status: 'connecting',
       error: null,
       proc: null,
@@ -901,10 +915,16 @@ function ensureMonitor(entry) {
     return monitor
   }
   monitor.stopping = false
-  if (monitor.audioEnabled !== audioEnabled) {
+  const audioChanged = monitor.audioEnabled !== audioEnabled
+  const cropChanged = !sameCropRect(monitor.crop, crop)
+  if (audioChanged) {
     monitor.audioEnabled = audioEnabled
     if (!audioEnabled)
       monitor.audioBuf = Buffer.alloc(0)
+  }
+  if (cropChanged)
+    monitor.crop = crop
+  if (audioChanged || cropChanged) {
     restartMonitorProcess(monitor)
     return monitor
   }
@@ -952,12 +972,14 @@ function normalizeMonitorEntries(rawSources) {
   for (const raw of rawSources) {
     let rawUrl
     let audio = true
+    let crop = null
     if (typeof raw === 'string') {
       rawUrl = raw
     }
     else if (raw && typeof raw === 'object' && typeof raw.source === 'string') {
       rawUrl = raw.source
       audio = raw.audio !== false
+      crop = normalizeCropRect(raw.crop)
     }
     else {
       continue
@@ -970,9 +992,12 @@ function normalizeMonitorEntries(rawSources) {
       continue
     }
     const previous = bySource.get(url)
-    bySource.set(url, previous === undefined ? audio : previous || audio)
+    if (previous === undefined)
+      bySource.set(url, { audio, crop })
+    else
+      previous.audio = previous.audio || audio
   }
-  return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
+  return [...bySource.entries()].map(([source, value]) => ({ source, audio: value.audio, crop: value.crop }))
 }
 
 function syncMonitors(entries) {
@@ -1207,9 +1232,14 @@ function deriveEntriesFromConfig(config) {
     if (!source)
       continue
     const audio = stream.audio !== 'off'
-    bySource.set(source, (bySource.get(source) ?? false) || audio)
+    const crop = normalizeCropRect(stream.crop)
+    const previous = bySource.get(source)
+    if (previous === undefined)
+      bySource.set(source, { audio, crop })
+    else
+      previous.audio = previous.audio || audio
   }
-  return [...bySource.entries()].map(([source, audio]) => ({ source, audio }))
+  return [...bySource.entries()].map(([source, value]) => ({ source, audio: value.audio, crop: value.crop }))
 }
 
 function readStoredConfig() {
