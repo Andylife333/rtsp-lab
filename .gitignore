@@ -4,6 +4,7 @@
 *.local
 dist
 dist-ssr
+data
 node_modules
 .idea/
 *.log

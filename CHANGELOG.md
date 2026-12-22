@@ -4,6 +4,23 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.3.0] - 2026-12-22
+
+Frame activity timeline on Main, background monitoring on the relay and the sensitivity option.
+
+### Added
+
+- **Frame activity timeline (`ActivityTimeline`) on Main**: a heatmap strip below the slider for the active stream — default 15-minute window with a 5m / 15m / 60m switcher, scrolling over time (scrollbar or mouse wheel), auto-follow with a "Now →" button, hover tooltip with time and score, monitor status dot, and red highlighting at or above the sensitivity threshold.
+- **Background activity monitors on the relay**: one lightweight ffmpeg process per configured source (RTSP over TCP, keyframes only, 1 fps, 64×36 grayscale) compares consecutive frames and stores the percentage of changed pixels once per second. Monitors keep up to 60 minutes of history per source, retry after 5 s on failure, and keep running when no browser window is open.
+- **Persistent monitor state**: sources and activity history are saved to `<DATA_DIR>/monitor-state.json` (default `./data`, `/app/data` in Docker) every 10 s and on shutdown; Docker Compose mounts the named volume `rtsp-lab-data` at `/app/data`.
+- **Monitor sync and API**: `useMonitorSync` sends the unique stream sources from storage to the relay; new endpoints `GET/POST /api/monitor/config` and `POST /api/activity`; `/api/health` reports the number of active monitors.
+- **Options page**: motion sensitivity threshold slider (1–100%, default 10%) saved to the storage JSON as `sensitivity` (replacing `"key": "none"`).
+
+### Changed
+
+- Storage schema is now `{ streams, sensitivity }`; old records with `"key": "none"` are migrated to the default sensitivity.
+- Config shows the new JSON; About, README, Docker image and compose file document the timeline, volume and new environment variables (`MONITOR_MAX_STREAMS`, `MONITOR_RETRY_MS`, `DATA_DIR`).
+
 ## [1.2.2] - 2026-12-22
 
 Main slider crop width fix.
@@ -94,6 +111,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.3.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.3.0
 [1.2.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.2
 [1.2.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.1
 [1.2.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.2.0

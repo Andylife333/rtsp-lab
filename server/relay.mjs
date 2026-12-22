@@ -2,8 +2,8 @@
 // Used both in the Vite dev/preview server (as middleware) and in the standalone server/index.mjs.
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -15,9 +15,19 @@ const START_TIMEOUT_MS = Number(process.env.STREAM_START_TIMEOUT_MS) || 30_000
 const PROBE_TIMEOUT_MS = Number(process.env.STREAM_PROBE_TIMEOUT_MS) || 15_000
 const IDLE_TIMEOUT_MS = Number(process.env.STREAM_IDLE_TIMEOUT_MS) || 60_000
 const MAX_STREAMS = Number(process.env.MAX_STREAMS) || 6
+const MONITOR_MAX_STREAMS = Number(process.env.MONITOR_MAX_STREAMS) || 8
+const MONITOR_RETRY_MS = Number(process.env.MONITOR_RETRY_MS) || 5_000
 const HLS_TIME = 1
 const HLS_LIST_SIZE = 6
 const BASE_DIR = path.join(tmpdir(), 'rtsp-lab-streams')
+const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
+const MONITOR_STATE_FILE = path.join(DATA_DIR, 'monitor-state.json')
+const ACTIVITY_MAX_AGE_MS = 60 * 60 * 1000
+const MONITOR_WIDTH = 64
+const MONITOR_HEIGHT = 36
+const MONITOR_FRAME_SIZE = MONITOR_WIDTH * MONITOR_HEIGHT
+const MONITOR_PIXEL_DELTA = 24
+const MONITOR_SAVE_DELAY_MS = 10_000
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
@@ -37,6 +47,18 @@ const CORS_HEADERS = {
 
 /** @type {Map<string, any>} */
 const streams = new Map()
+
+// Background activity monitors (one lightweight ffmpeg process per configured source).
+// They keep running even when no browser is open, and the state is persisted to DATA_DIR.
+/** @type {Map<string, any>} */
+const monitors = new Map()
+/** @type {string[]} */
+let monitorSourceList = []
+/** @type {ReturnType<typeof setTimeout> | null} */
+let monitorSaveTimer = null
+let monitorsStopping = false
+/** @type {Promise<void>} */
+let monitorReady = Promise.resolve()
 
 class RelayError extends Error {
   constructor(status, message) {
@@ -517,8 +539,359 @@ async function stopStream(id) {
   return true
 }
 
+// ── Background frame-activity monitors ──────────────────────────────────
+
+function activityKey(url) {
+  return createHash('sha256').update(String(url)).digest('hex').slice(0, 16)
+}
+
+function sanitizeActivityPoints(raw) {
+  const cutoff = Date.now() - ACTIVITY_MAX_AGE_MS
+  const bySecond = new Map()
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!Array.isArray(item) || item.length < 2)
+        continue
+      const t = Number(item[0])
+      const v = Number(item[1])
+      if (!Number.isFinite(t) || !Number.isFinite(v) || t < cutoff)
+        continue
+      const second = Math.floor(t / 1000) * 1000
+      bySecond.set(second, [second, Math.min(100, Math.max(0, Math.round(v * 100) / 100))])
+    }
+  }
+  return [...bySecond.values()].sort((a, b) => a[0] - b[0])
+}
+
+function buildMonitorArgs(url) {
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-nostdin',
+    '-rtsp_transport',
+    RTSP_TRANSPORT,
+    '-timeout',
+    '15000000',
+    '-skip_frame',
+    'nokey',
+    '-threads',
+    '1',
+    '-i',
+    url,
+    '-an',
+    '-vf',
+    `fps=1,scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT},format=gray`,
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'gray',
+    'pipe:1',
+  ]
+}
+
+function monitorActivityPercent(prev, cur) {
+  let changed = 0
+  for (let i = 0; i < MONITOR_FRAME_SIZE; i++) {
+    if (Math.abs(cur[i] - prev[i]) > MONITOR_PIXEL_DELTA)
+      changed++
+  }
+  return Math.round((changed / MONITOR_FRAME_SIZE) * 10000) / 100
+}
+
+function addMonitorPoint(monitor, score) {
+  const now = Date.now()
+  const second = Math.floor(now / 1000) * 1000
+  const last = monitor.points.at(-1)
+  if (last && last[0] === second)
+    last[1] = score
+  else
+    monitor.points.push([second, score])
+  const cutoff = now - ACTIVITY_MAX_AGE_MS
+  while (monitor.points.length && monitor.points[0][0] < cutoff)
+    monitor.points.shift()
+  monitor.updatedAt = now
+  scheduleMonitorPersist()
+}
+
+function onMonitorData(monitor, chunk) {
+  monitor.buf = monitor.buf.length ? Buffer.concat([monitor.buf, chunk]) : chunk
+  while (monitor.buf.length >= MONITOR_FRAME_SIZE) {
+    const frame = Buffer.from(monitor.buf.subarray(0, MONITOR_FRAME_SIZE))
+    monitor.buf = monitor.buf.length === MONITOR_FRAME_SIZE ? Buffer.alloc(0) : Buffer.from(monitor.buf.subarray(MONITOR_FRAME_SIZE))
+    monitor.status = 'running'
+    monitor.error = null
+    if (!monitor.prevFrame) {
+      monitor.prevFrame = frame
+      continue
+    }
+    const score = monitorActivityPercent(monitor.prevFrame, frame)
+    monitor.prevFrame = frame
+    addMonitorPoint(monitor, score)
+  }
+}
+
+function scheduleMonitorRestart(monitor, message) {
+  if (monitor.stopping || monitorsStopping)
+    return
+  monitor.status = 'error'
+  monitor.error = message
+  monitor.prevFrame = null
+  monitor.buf = Buffer.alloc(0)
+  if (monitor.restartTimer)
+    clearTimeout(monitor.restartTimer)
+  monitor.restartTimer = setTimeout(() => {
+    monitor.restartTimer = null
+    startMonitorProcess(monitor)
+  }, MONITOR_RETRY_MS)
+  monitor.restartTimer.unref?.()
+}
+
+function startMonitorProcess(monitor) {
+  if (monitor.stopping || monitorsStopping)
+    return
+  monitor.status = 'connecting'
+  monitor.error = null
+  monitor.prevFrame = null
+  monitor.buf = Buffer.alloc(0)
+  monitor.stderr = []
+
+  let proc
+  try {
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+  catch (err) {
+    scheduleMonitorRestart(monitor, `Failed to start ffmpeg: ${err.message}`)
+    return
+  }
+  monitor.proc = proc
+
+  proc.stdout.on('data', chunk => onMonitorData(monitor, chunk))
+  proc.stderr.on('data', (chunk) => {
+    const text = chunk.toString()
+    for (const line of text.split(/\r?\n/)) {
+      const t = line.trim()
+      if (t) {
+        monitor.stderr.push(t)
+        if (monitor.stderr.length > 20)
+          monitor.stderr.shift()
+      }
+    }
+  })
+  proc.on('error', (e) => {
+    if (monitor.proc !== proc)
+      return
+    monitor.proc = null
+    scheduleMonitorRestart(monitor, e.code === 'ENOENT' ? 'ffmpeg not found: install ffmpeg and add it to PATH' : e.message)
+  })
+  proc.on('close', (code, signal) => {
+    if (monitor.proc !== proc)
+      return
+    monitor.proc = null
+    if (monitor.stopping)
+      return
+    scheduleMonitorRestart(monitor, lastError(monitor.stderr) || `ffmpeg exited (code ${code ?? signal})`)
+  })
+}
+
+function ensureMonitor(url, points = []) {
+  const key = activityKey(url)
+  let monitor = monitors.get(key)
+  if (!monitor) {
+    monitor = {
+      key,
+      url,
+      status: 'connecting',
+      error: null,
+      proc: null,
+      restartTimer: null,
+      prevFrame: null,
+      buf: Buffer.alloc(0),
+      stderr: [],
+      points: sanitizeActivityPoints(points),
+      updatedAt: Date.now(),
+      stopping: false,
+    }
+    monitors.set(key, monitor)
+  }
+  else {
+    monitor.stopping = false
+    if (!monitor.proc && !monitor.restartTimer)
+      startMonitorProcess(monitor)
+    return monitor
+  }
+  startMonitorProcess(monitor)
+  return monitor
+}
+
+function stopMonitor(key) {
+  const monitor = monitors.get(key)
+  if (!monitor)
+    return
+  monitor.stopping = true
+  if (monitor.restartTimer) {
+    clearTimeout(monitor.restartTimer)
+    monitor.restartTimer = null
+  }
+  if (monitor.proc && monitor.proc.exitCode === null)
+    killQuietly(monitor.proc)
+  monitor.proc = null
+  monitors.delete(key)
+}
+
+function syncMonitors(sources, savedActivity = null) {
+  const monitorLimit = Math.max(0, MONITOR_MAX_STREAMS)
+  const limited = sources.slice(0, monitorLimit)
+  monitorSourceList = limited
+  const wanted = new Set(limited.map(activityKey))
+  for (const key of [...monitors.keys()]) {
+    if (!wanted.has(key))
+      stopMonitor(key)
+  }
+  for (const url of limited) {
+    const key = activityKey(url)
+    const saved = savedActivity && Array.isArray(savedActivity[key]?.points) ? savedActivity[key].points : []
+    ensureMonitor(url, saved)
+  }
+}
+
+function serializeMonitorState() {
+  const activity = {}
+  for (const monitor of monitors.values())
+    activity[monitor.key] = { updatedAt: monitor.updatedAt || null, points: monitor.points }
+  return {
+    version: 1,
+    savedAt: Date.now(),
+    sources: monitorSourceList.filter(url => monitors.has(activityKey(url))),
+    activity,
+  }
+}
+
+async function saveMonitorState() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true })
+    const tmp = `${MONITOR_STATE_FILE}.tmp`
+    await writeFile(tmp, JSON.stringify(serializeMonitorState()), { encoding: 'utf8', mode: 0o600 })
+    await rename(tmp, MONITOR_STATE_FILE)
+  }
+  catch (err) {
+    console.error('[monitor] failed to save state:', err.message)
+  }
+}
+
+function scheduleMonitorPersist() {
+  if (monitorSaveTimer)
+    return
+  monitorSaveTimer = setTimeout(() => {
+    monitorSaveTimer = null
+    saveMonitorState()
+  }, MONITOR_SAVE_DELAY_MS)
+  monitorSaveTimer.unref?.()
+}
+
+async function loadMonitorState() {
+  try {
+    const raw = await readFile(MONITOR_STATE_FILE, 'utf8')
+    const parsed = JSON.parse(raw)
+    const sources = Array.isArray(parsed?.sources)
+      ? [...new Set(parsed.sources.filter(url => typeof url === 'string' && /^rtsps?:\/\/\S+$/i.test(url)))]
+      : []
+    const activity = parsed?.activity && typeof parsed.activity === 'object' ? parsed.activity : {}
+    syncMonitors(sources, activity)
+  }
+  catch (err) {
+    if (err.code !== 'ENOENT')
+      console.error('[monitor] failed to load state:', err.message)
+  }
+}
+
+async function applyMonitorConfig(rawSources) {
+  await monitorReady
+  if (!Array.isArray(rawSources))
+    throw new RelayError(400, 'The "sources" field must be an array')
+  const valid = []
+  const seen = new Set()
+  for (const raw of rawSources) {
+    if (typeof raw !== 'string')
+      continue
+    let url
+    try {
+      url = parseRtspUrl(raw)
+    }
+    catch {
+      continue
+    }
+    if (!seen.has(url)) {
+      seen.add(url)
+      valid.push(url)
+    }
+  }
+  monitorsStopping = false
+  syncMonitors(valid)
+  if (monitorSaveTimer) {
+    clearTimeout(monitorSaveTimer)
+    monitorSaveTimer = null
+  }
+  await saveMonitorState()
+  return { sources: monitorSourceList, active: monitors.size, max: MONITOR_MAX_STREAMS }
+}
+
+function getMonitorActivity(rawSource, rawWindow) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const windowSeconds = Math.min(ACTIVITY_MAX_AGE_MS / 1000, Math.max(60, Number(rawWindow) || 900))
+  const now = Date.now()
+  const monitor = source ? monitors.get(activityKey(source)) : null
+  if (!monitor) {
+    return { source, status: 'inactive', window: windowSeconds, now, points: [] }
+  }
+  const from = now - windowSeconds * 1000
+  return {
+    source,
+    status: monitor.status,
+    error: monitor.error || undefined,
+    window: windowSeconds,
+    now,
+    updatedAt: monitor.updatedAt,
+    points: monitor.points.filter(point => point[0] >= from),
+  }
+}
+
+export async function stopAllMonitors() {
+  monitorsStopping = true
+  for (const monitor of monitors.values()) {
+    monitor.stopping = true
+    if (monitor.restartTimer) {
+      clearTimeout(monitor.restartTimer)
+      monitor.restartTimer = null
+    }
+    if (monitor.proc && monitor.proc.exitCode === null)
+      killQuietly(monitor.proc)
+    monitor.proc = null
+  }
+  if (monitorSaveTimer) {
+    clearTimeout(monitorSaveTimer)
+    monitorSaveTimer = null
+  }
+  await saveMonitorState()
+}
+
+export function killAllMonitorsSync() {
+  monitorsStopping = true
+  for (const monitor of monitors.values()) {
+    monitor.stopping = true
+    if (monitor.restartTimer)
+      clearTimeout(monitor.restartTimer)
+    killQuietly(monitor.proc)
+  }
+}
+
+monitorReady = loadMonitorState().catch((err) => {
+  console.error('[monitor] init failed:', err.message)
+})
+
 export async function stopAllStreams() {
   await Promise.all([...streams.keys()].map(id => stopStream(id)))
+  await stopAllMonitors()
 }
 
 export function killAllStreamsSync() {
@@ -529,6 +902,7 @@ export function killAllStreamsSync() {
     killQuietly(stream.proc)
   }
   streams.clear()
+  killAllMonitorsSync()
 }
 
 function sendJson(res, status, payload) {
@@ -585,7 +959,26 @@ export async function handleRelayRequest(req, res) {
   }
 
   if (pathname === '/api/health' && method === 'GET') {
-    sendJson(res, 200, { ok: true, streams: streams.size })
+    sendJson(res, 200, { ok: true, streams: streams.size, monitors: monitors.size })
+    return true
+  }
+
+  if (pathname === '/api/monitor/config' && method === 'GET') {
+    await monitorReady
+    sendJson(res, 200, { sources: monitorSourceList, active: monitors.size, max: MONITOR_MAX_STREAMS })
+    return true
+  }
+
+  if (pathname === '/api/monitor/config' && method === 'POST') {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await applyMonitorConfig(body?.sources))
+    return true
+  }
+
+  if (pathname === '/api/activity' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, getMonitorActivity(body?.source, body?.window))
     return true
   }
 

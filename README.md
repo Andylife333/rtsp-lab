@@ -4,7 +4,7 @@ A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3
 
 At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Editor | Config | About | Options**.
 
-Routes: `Main` — `/` (stream slider), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (placeholder), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
+Routes: `Main` — `/` (stream slider + activity timeline), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (motion sensitivity threshold), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
 ## Versions (`/versions`, `/about`)
 
@@ -23,6 +23,14 @@ The home page shows the streams from storage (as edited in Editor) as a **horizo
 - if a stream has a saved `crop` (`{ x, y, w, h }` as fractions of the frame), the slider shows only that area: the box gets the aspect ratio of the area and the `<video>` stays `width: 100%` of it; in Chromium the crop is applied with CSS `object-view-box: inset(...)`, other browsers use a transform-based fallback (client-side crop, the relay is not involved); without `crop` the whole frame is shown;
 - only the active slide plays automatically (with its `quality` and `audio`); when switching, the previous stream is stopped on the server and a new one is started; leaving the page stops the stream;
 - if a stream fails to start, an error is shown in the slide window; if storage is empty, there is a hint to add streams in Editor.
+
+Below the slider is the **frame activity timeline** (`src/components/ActivityTimeline.vue`):
+
+- a scrollable **heatmap strip** of frame-change activity for the active stream: one score per second, the relay keeps the last 60 minutes per source;
+- window switch **5m | 15m | 60m** (default **15 min**), horizontal scrolling with the scrollbar or the mouse wheel, hover tooltip with time and activity score;
+- colors go from dark teal (calm) through green/yellow to red; scores at or above the sensitivity threshold from Options are highlighted as motion;
+- the view follows "now" automatically; if you scroll back, a **Now →** button returns to the latest data;
+- the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored).
 
 The shared playback logic (POST `/api/streams`, hls.js, stats polling, stop/cancel) lives in the `src/composables/useStreamPlayer.ts` composable and is used by both Main and Editor.
 
@@ -88,11 +96,27 @@ A textarea with the storage as JSON — **read-only** (you can select and copy, 
       }
     }
   ],
-  "key": "none"
+  "sensitivity": 10
 }
 ```
 
-Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop). If the saved data has no `streams` or `key`, they default to `[]` and `"none"`; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor, Options and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop) and Options (sensitivity threshold). If the saved data has no `streams` or `sensitivity`, they default to `[]` and `10`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+
+## Options (`src/pages/options.vue`)
+
+- **Motion sensitivity threshold** — slider from 1% to 100% (default 10%); the value is saved immediately to storage as `sensitivity` (replacing the former `"key": "none"` field) and can be reset to the default.
+- Frame activity is measured as the share of pixels that visibly change between consecutive frames; scores at or above this threshold are shown as motion (red) on the Main timeline.
+
+## Frame activity and background monitoring
+
+The timeline is fed by the relay, so monitoring works even when the browser window is closed:
+
+- `src/composables/useMonitorSync.ts` (called from the default layout) sends the unique stream sources from storage to `POST /api/monitor/config` whenever the stream list changes. A fresh browser without local storage does not overwrite the monitor list already saved on the server.
+- For each configured source the relay runs a lightweight background ffmpeg process: RTSP over TCP, keyframes only (`-skip_frame nokey`), `fps=1`, scaled to 64×36 grayscale raw frames. Every second the new frame is compared with the previous one; the score is the percentage of pixels whose brightness changed by more than 24 levels (0–100%).
+- Each monitor keeps a ring buffer of the last **60 minutes** (1 point per second) in memory, retries after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
+- Monitors are independent of HLS playback and of open tabs: closing the browser keeps them running, and the timeline shows the history collected in the meantime when you come back.
+- Monitor sources and activity history are persisted to `<DATA_DIR>/monitor-state.json` (default `./data/monitor-state.json`, `/app/data/monitor-state.json` in Docker) every 10 s and on shutdown. The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so the configuration and history survive container restarts and rebuilds.
+- For fine-grained activity the camera stream should have keyframes roughly once per second; with longer GOPs the frames between keyframes repeat and the timeline is coarser.
 
 ## How it works
 
@@ -128,9 +152,10 @@ docker compose --env-file .env.development down          # stop and remove the c
 ```
 
 - The host port is published as `${APP_PORT:-3000}:3000`; change `APP_PORT` in the chosen env file or override it for a single run: `APP_PORT=3020 docker compose --env-file .env.production up -d --build`. Without `--env-file`, Docker Compose looks for `.env` (not present) and falls back to port 3000.
-- Relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, etc.) are set in `docker-compose.yml` under `environment`.
+- Relay environment variables (`RTSP_TRANSPORT`, `STREAM_IDLE_TIMEOUT_MS`, `MAX_STREAMS`, `MONITOR_MAX_STREAMS`, etc.) are set in `docker-compose.yml` under `environment`.
 - Cameras on the local network are addressed by their IP (`rtsp://192.168.1.64:554/...`). An RTSP source running on the host itself is available from the container as `rtsp://host.docker.internal:8554/...` (mapped via `extra_hosts`).
 - Inside the container the server always listens on `0.0.0.0:3000` (`HOST`/`PORT`); outside, the app is available on `APP_PORT` from the env file.
+- Background monitor config and activity history are stored in `/app/data/monitor-state.json` inside the named volume `rtsp-lab-data` (mounted at `/app/data`), so rebuilding the container does not lose them.
 
 ## Running locally without Docker
 
@@ -156,18 +181,22 @@ pnpm test         # Vitest
 | `GET`    | `/api/streams/:id`                              | stream state and fresh stats (`stats.bitrate` in bit/s); `404` if the stream has stopped                                                                                 |
 | `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                               |
 | `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                   |
-| `GET`    | `/api/health`                                   | `{ ok: true, streams: N }`                                                                                                                                               |
+| `GET`    | `/api/health`                                   | `{ ok: true, streams: N, monitors: M }`                                                                                                                                  |
+| `GET`    | `/api/monitor/config`                           | `{ sources: [...], active: N, max: MONITOR_MAX_STREAMS }` — background monitor sources                                                                                   |
+| `POST`   | `/api/monitor/config`                           | `{ "sources": ["rtsp://..."] }` → replaces the monitored source list (starts/stops background monitors, persists state)                                                  |
+| `POST`   | `/api/activity`                                 | `{ "source": "rtsp://...", "window": 900 }` → `{ source, status, error?, window, now, updatedAt, points: [[timestampMs, percent], ...] }`                                |
 | `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                |
 
-Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`).
+Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`), `MONITOR_MAX_STREAMS` (`8`), `MONITOR_RETRY_MS` (`5000`), `DATA_DIR` (`./data`; `/app/data` in Docker).
 
 ## Project structure
 
 ```
 .env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333
 .env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010
+data/               runtime data (ignored by git): monitor-state.json with monitor sources and activity history
 server/
-  relay.mjs         RTSP → HLS relay (middleware + API)
+  relay.mjs         RTSP → HLS relay + background activity monitors (middleware + API)
   index.mjs         standalone server: dist/ + relay
 scripts/
   sync-version.mjs  generates src/generated/app-version.ts from package.json and CHANGELOG.md
@@ -176,15 +205,16 @@ public/             static assets (favicon, PWA icons, fonts)
 src/
   App.vue           root component, <head> via useHead
   main.ts           entry point (ViteSSG + module installation)
-  components/       components, auto-imported
-  composables/      composables, auto-imported (dark.ts — dark theme, useStreamPlayer.ts — stream playback)
+  components/       components, auto-imported (ActivityTimeline.vue — Main activity heatmap)
+  composables/      composables, auto-imported (dark.ts — dark theme, useStreamPlayer.ts — stream playback,
+                    useMonitorSync.ts — syncs stream sources to background monitors)
   generated/        app-version.ts — auto-generated APP_VERSION and CHANGELOG (do not edit manually)
   layouts/          default.vue (header: Rtsp-lab + version, menu, RouterView) and 404.vue
   modules/          app modules (i18n, pinia, nprogress, pwa)
   pages/            file-based routing: index.vue (Main, /), editor.vue (Editor, /editor),
                     config.vue (Config, /config), about.vue (About, /about), options.vue (Options, /options),
                     versions.vue (Versions, /versions), [...all].vue — 404
-  stores/           Pinia stores, auto-imported (storage.ts — stream storage in localStorage)
+  stores/           Pinia stores, auto-imported (storage.ts — stream storage and sensitivity in localStorage)
   styles/           global styles
 ```
 

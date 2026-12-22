@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { APP_VERSION } from '~/generated/app-version'
 
+useMonitorSync()
+
 const links = [
   { name: 'Editor', label: 'Editor' },
   { name: 'Config', label: 'Config' },

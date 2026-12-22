@@ -27,6 +27,7 @@ WORKDIR /app
 COPY --from=build-stage /app/dist ./dist
 COPY package.json ./
 COPY server ./server
+RUN mkdir -p /app/data && chown node:node /app/data
 
 USER node
 EXPOSE 3000

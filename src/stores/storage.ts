@@ -17,8 +17,18 @@ export interface StreamConfig {
   crop: CropRect | null
 }
 
+export const DEFAULT_SENSITIVITY = 10
+export const MIN_SENSITIVITY = 1
+export const MAX_SENSITIVITY = 100
+
 function round4(value: number) {
   return Math.round(value * 10000) / 10000
+}
+
+function clampSensitivity(value: number) {
+  if (!Number.isFinite(value))
+    return DEFAULT_SENSITIVITY
+  return Math.min(MAX_SENSITIVITY, Math.max(MIN_SENSITIVITY, Math.round(value)))
 }
 
 function parseCrop(value: unknown): CropRect | null {
@@ -46,22 +56,24 @@ function copyCrop(crop: CropRect | null | undefined): CropRect | null {
 
 export interface StorageData {
   streams: StreamConfig[]
-  key: string
+  /** Activity threshold in percent (1..100): scores at or above it are highlighted as motion */
+  sensitivity: number
 }
 
 export const STORAGE_LS_KEY = 'rtsp-lab:storage'
 
 export function createEmptyStorage(): StorageData {
-  return { streams: [], key: 'none' }
+  return { streams: [], sensitivity: DEFAULT_SENSITIVITY }
 }
 
 /**
  * Validates and normalizes storage data from localStorage.
- * Old records without audio get audio: 'on'.
+ * Old records without audio get audio: 'on'; old records with a "key" field
+ * (before sensitivity existed) get the default sensitivity.
  */
 export function parseStorage(value: unknown): { data: StorageData | null, error: string | null } {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    return { data: null, error: 'Expected a JSON object like { "streams": [ ... ], "key": "none" }' }
+    return { data: null, error: 'Expected a JSON object like { "streams": [ ... ], "sensitivity": 10 }' }
 
   const raw = value as Record<string, unknown>
   const streams: StreamConfig[] = []
@@ -89,17 +101,22 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
     }
   }
 
-  if (raw.key !== undefined && typeof raw.key !== 'string')
-    return { data: null, error: 'The "key" field must be a string' }
+  if (raw.sensitivity !== undefined && (typeof raw.sensitivity !== 'number' || !Number.isFinite(raw.sensitivity)))
+    return { data: null, error: 'The "sensitivity" field must be a number between 1 and 100' }
 
   return {
-    data: { streams, key: typeof raw.key === 'string' ? raw.key : 'none' },
+    data: {
+      streams,
+      sensitivity: typeof raw.sensitivity === 'number' ? clampSensitivity(raw.sensitivity) : DEFAULT_SENSITIVITY,
+    },
     error: null,
   }
 }
 
 export const useStorageStore = defineStore('storage', () => {
   const data = ref<StorageData>(createEmptyStorage())
+  /** Whether saved data was found in localStorage when hydrated */
+  const hasLocalData = ref(false)
 
   let hydrated = false
   let canPersist = false
@@ -125,6 +142,7 @@ export const useStorageStore = defineStore('storage', () => {
     try {
       const raw = window.localStorage.getItem(STORAGE_LS_KEY)
       if (raw) {
+        hasLocalData.value = true
         const parsed = parseStorage(JSON.parse(raw))
         if (parsed.data)
           data.value = parsed.data
@@ -137,7 +155,7 @@ export const useStorageStore = defineStore('storage', () => {
   function setData(next: StorageData) {
     data.value = {
       streams: next.streams.map(s => ({ source: s.source, quality: s.quality, audio: s.audio, crop: copyCrop(s.crop) })),
-      key: next.key,
+      sensitivity: clampSensitivity(next.sensitivity),
     }
   }
 
@@ -151,5 +169,9 @@ export const useStorageStore = defineStore('storage', () => {
       data.value.streams.splice(index, 1)
   }
 
-  return { data, hydrate, setData, addStream, removeStream }
+  function setSensitivity(value: number) {
+    data.value.sensitivity = clampSensitivity(value)
+  }
+
+  return { data, hasLocalData, hydrate, setData, addStream, removeStream, setSensitivity }
 })

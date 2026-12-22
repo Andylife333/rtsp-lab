@@ -1,6 +1,27 @@
 <script setup lang="ts">
+import { DEFAULT_SENSITIVITY, MAX_SENSITIVITY, MIN_SENSITIVITY } from '~/stores/storage'
+
 defineOptions({
   name: 'OptionsPage',
+})
+
+useHead({
+  title: 'Options — rtsp-lab',
+})
+
+const store = useStorageStore()
+
+const sensitivity = computed({
+  get: () => store.data.sensitivity,
+  set: (value: number | string) => store.setSensitivity(Number(value)),
+})
+
+function resetSensitivity() {
+  store.setSensitivity(DEFAULT_SENSITIVITY)
+}
+
+onMounted(() => {
+  store.hydrate()
 })
 </script>
 
@@ -9,9 +30,44 @@ defineOptions({
     <h1 class="text-lg font-medium">
       Options
     </h1>
-    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-      This section is empty for now.
-    </p>
+
+    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <label for="sensitivity" class="font-medium">
+          Motion sensitivity threshold
+        </label>
+        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ sensitivity }}%</span>
+      </div>
+
+      <input
+        id="sensitivity"
+        v-model="sensitivity"
+        type="range"
+        :min="MIN_SENSITIVITY"
+        :max="MAX_SENSITIVITY"
+        step="1"
+        class="mt-3 w-full cursor-pointer accent-teal-600"
+      >
+
+      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+        <span>{{ MIN_SENSITIVITY }}% — more sensitive</span>
+        <span>{{ MAX_SENSITIVITY }}% — less sensitive</span>
+      </div>
+
+      <p class="mt-3 text-gray-600 dark:text-gray-300">
+        Frame activity is the share of pixels that visibly change between frames. Scores at or above this threshold
+        are highlighted as motion on the Main timeline. The value is saved to the storage JSON as
+        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">sensitivity</code>.
+      </p>
+
+      <button
+        type="button"
+        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
+        @click="resetSensitivity"
+      >
+        Reset to default ({{ DEFAULT_SENSITIVITY }}%)
+      </button>
+    </section>
   </div>
 </template>
 

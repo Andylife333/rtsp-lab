@@ -12,9 +12,33 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.2.2'
+export const APP_VERSION = '1.3.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.3.0',
+    date: '2026-12-22',
+    summary: 'Frame activity timeline on Main, background monitoring on the relay and the sensitivity option.',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Frame activity timeline (ActivityTimeline) on Main: a heatmap strip below the slider for the active stream — default 15-minute window with a 5m / 15m / 60m switcher, scrolling over time (scrollbar or mouse wheel), auto-follow with a "Now →" button, hover tooltip with time and score, monitor status dot, and red highlighting at or above the sensitivity threshold.',
+          'Background activity monitors on the relay: one lightweight ffmpeg process per configured source (RTSP over TCP, keyframes only, 1 fps, 64×36 grayscale) compares consecutive frames and stores the percentage of changed pixels once per second. Monitors keep up to 60 minutes of history per source, retry after 5 s on failure, and keep running when no browser window is open.',
+          'Persistent monitor state: sources and activity history are saved to <DATA_DIR>/monitor-state.json (default ./data, /app/data in Docker) every 10 s and on shutdown; Docker Compose mounts the named volume rtsp-lab-data at /app/data.',
+          'Monitor sync and API: useMonitorSync sends the unique stream sources from storage to the relay; new endpoints GET/POST /api/monitor/config and POST /api/activity; /api/health reports the number of active monitors.',
+          'Options page: motion sensitivity threshold slider (1–100%, default 10%) saved to the storage JSON as sensitivity (replacing "key": "none").',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Storage schema is now { streams, sensitivity }; old records with "key": "none" are migrated to the default sensitivity.',
+          'Config shows the new JSON; About, README, Docker image and compose file document the timeline, volume and new environment variables (MONITOR_MAX_STREAMS, MONITOR_RETRY_MS, DATA_DIR).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.2.2',
     date: '2026-12-22',

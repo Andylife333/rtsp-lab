@@ -29,8 +29,15 @@ useHead({
 
     <p class="mt-3 text-gray-600 dark:text-gray-300">
       The Editor lets you add, edit and remove streams: change the source URL, quality, audio and crop area, then save
-      and preview the result. Config shows the browser storage (localStorage) as read-only JSON, and Main presents your
-      saved streams as a horizontal slider with playback.
+      and preview the result. Config shows the browser storage (localStorage) as read-only JSON, and Options holds the
+      motion sensitivity threshold. Main presents your saved streams as a horizontal slider with playback and a
+      scrollable frame-activity timeline below it.
+    </p>
+
+    <p class="mt-3 text-gray-600 dark:text-gray-300">
+      The timeline is powered by lightweight background monitors on the relay: one ffmpeg process per source compares
+      low-resolution frames once per second and keeps up to an hour of activity history, so it continues collecting
+      data even when the browser is closed.
     </p>
 
     <p class="mt-3 text-gray-600 dark:text-gray-300">

@@ -16,6 +16,13 @@ services:
       # STREAM_PROBE_TIMEOUT_MS: 15000
       # STREAM_IDLE_TIMEOUT_MS: 60000
       # MAX_STREAMS: 6
+      # MONITOR_MAX_STREAMS: 8
     extra_hosts:
       # RTSP sources on the host itself are reachable from the container as rtsp://host.docker.internal:8554/...
       - 'host.docker.internal:host-gateway'
+    volumes:
+      # Persistent background monitor config and activity history
+      - rtsp-lab-data:/app/data
+
+volumes:
+  rtsp-lab-data:
