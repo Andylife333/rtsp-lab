@@ -193,8 +193,8 @@ onBeforeUnmount(() => {
 
     <p v-else class="text-sm text-gray-500 dark:text-gray-400">
       No streams yet. Add them in
-      <RouterLink to="/editor" class="text-teal-600 dark:text-teal-400 hover:underline">
-        Editor
+      <RouterLink to="/streams" class="text-teal-600 dark:text-teal-400 hover:underline">
+        Streams
       </RouterLink>.
     </p>
   </div>

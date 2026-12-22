@@ -93,7 +93,7 @@ const statusDotClass = computed(() => {
 
 const audioLabelTitle = computed(() => {
   switch (audioStatus.value) {
-    case 'disabled': return 'Audio is turned off for this stream in Editor'
+    case 'disabled': return 'Audio is turned off for this stream in Streams'
     case 'none': return 'No audio track in the source'
     case 'inactive': return 'Audio monitor is not active'
     case 'error': return 'Audio monitor offline'

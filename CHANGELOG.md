@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.8.3] - 2026-12-22
+
+### Changed
+
+- Streams page: the "Select a stream to edit" hint is now shown inline to the right of the "Streams N" header instead of on a separate line below it.
+- Header menu: Options and Config swapped places (menu is now Streams | Options | Config | About).
+- Renamed the Editor page and menu item to **Streams**; the route moved from `/editor` to `/streams`.
+
 ## [1.8.2] - 2026-12-22
 
 ### Changed
@@ -247,6 +255,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.8.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.3
 [1.8.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.2
 [1.8.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.1
 [1.8.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.0

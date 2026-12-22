@@ -4,9 +4,9 @@ import { APP_VERSION } from '~/generated/app-version'
 useConfigSync()
 
 const links = [
-  { name: 'Editor', label: 'Editor' },
-  { name: 'Config', label: 'Config' },
+  { name: 'Streams', label: 'Streams' },
   { name: 'Options', label: 'Options' },
+  { name: 'Config', label: 'Config' },
   { name: 'About', label: 'About' },
 ] as const
 </script>

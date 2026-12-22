@@ -3,7 +3,7 @@ import type { ComponentPublicInstance } from 'vue'
 import type { CropRect } from '~/stores/storage'
 
 defineOptions({
-  name: 'EditorPage',
+  name: 'StreamsPage',
 })
 
 const VIDEO_CODEC_NAMES: Record<string, string> = {
@@ -529,9 +529,14 @@ const infoRows = computed(() => {
   <div class="mx-auto max-w-2xl p-6">
     <section class="border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-medium">
-          Streams
-          <span class="ml-1 text-gray-500 font-normal dark:text-gray-400">{{ streams.length }}</span>
+        <h2 class="flex flex-wrap items-baseline gap-x-2 font-medium">
+          <span>
+            Streams
+            <span class="ml-1 text-gray-500 font-normal dark:text-gray-400">{{ streams.length }}</span>
+          </span>
+          <span v-if="streams.length && editingIndex === null" class="text-xs text-gray-500 font-normal dark:text-gray-400">
+            Select a stream to edit
+          </span>
         </h2>
         <button
           type="button"
@@ -544,10 +549,6 @@ const infoRows = computed(() => {
           <span class="i-carbon-add block text-base" />
         </button>
       </div>
-
-      <p v-if="streams.length && editingIndex === null" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        Select a stream to edit
-      </p>
 
       <ul v-if="streams.length" class="mt-3 space-y-1">
         <li v-for="(item, index) in streams" :key="index">
@@ -882,5 +883,5 @@ const infoRows = computed(() => {
 </template>
 
 <route lang="yaml">
-name: Editor
+name: Streams
 </route>

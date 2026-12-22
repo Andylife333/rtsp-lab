@@ -28,7 +28,7 @@ useHead({
     </p>
 
     <p class="mt-3 text-gray-600 dark:text-gray-300">
-      The Editor lets you add, edit and remove streams: change the source URL, quality, audio and crop area, then save
+      The Streams page lets you add, edit and remove streams: change the source URL, quality, audio and crop area, then save
       and preview the result. Config shows the synchronized storage JSON, and Options holds the motion and sound
       thresholds. Main presents your saved streams as a horizontal slider with playback and a scrollable activity
       timeline below it, showing frame-change and sound-level heatmaps.

@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.8.2'
+export const APP_VERSION = '1.8.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.8.3',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Streams page: the "Select a stream to edit" hint is now shown inline to the right of the "Streams N" header instead of on a separate line below it.',
+          'Header menu: Options and Config swapped places (menu is now Streams | Options | Config | About).',
+          'Renamed the Editor page and menu item to Streams; the route moved from /editor to /streams.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.8.2',
     date: '2026-12-22',

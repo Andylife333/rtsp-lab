@@ -45,6 +45,13 @@ declare module 'vue-router/auto-routes' {
       { all: ParamValue<false> },
       | never
     >,
+    'About': RouteRecordInfo<
+      'About',
+      '/about',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     'Config': RouteRecordInfo<
       'Config',
       '/config',
@@ -52,16 +59,23 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
-    'Editor': RouteRecordInfo<
-      'Editor',
-      '/editor',
+    'Options': RouteRecordInfo<
+      'Options',
+      '/options',
       Record<never, never>,
       Record<never, never>,
       | never
     >,
-    'Options': RouteRecordInfo<
-      'Options',
-      '/options',
+    'Streams': RouteRecordInfo<
+      'Streams',
+      '/streams',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    'Versions': RouteRecordInfo<
+      'Versions',
+      '/versions',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -95,6 +109,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | 'all'
     }
+    'src/pages/about.vue': {
+      routes:
+        | 'About'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/config.vue': {
       routes:
         | 'Config'
@@ -103,17 +125,25 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
-    'src/pages/editor.vue': {
+    'src/pages/options.vue': {
       routes:
-        | 'Editor'
+        | 'Options'
       views:
         | never
       pathParamNames:
         | never
     }
-    'src/pages/options.vue': {
+    'src/pages/streams.vue': {
       routes:
-        | 'Options'
+        | 'Streams'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/versions.vue': {
+      routes:
+        | 'Versions'
       views:
         | never
       pathParamNames:
