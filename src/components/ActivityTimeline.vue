@@ -160,6 +160,12 @@ const timelineDateLabel = computed(() => {
   return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`
 })
 
+const currentTimeLabel = ref('')
+function updateCurrentTime() {
+  const d = new Date(nowMs())
+  currentTimeLabel.value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
 function clipEndMs(clip: ClipInterval) {
   if (clip.status === 'recording' || clip.endedAt === null)
     return nowMs()
@@ -677,12 +683,14 @@ onMounted(() => {
     draw()
     scrollToNow()
     updateScrollMetrics()
+    updateCurrentTime()
   })
   fetchActivity()
   window.addEventListener('resize', onWindowResize)
   window.addEventListener('keydown', onWindowKeydown)
   pollTimer = setInterval(fetchActivity, POLL_MS)
   tickTimer = setInterval(() => {
+    updateCurrentTime()
     draw()
     if (followLive.value)
       scrollToNow()
@@ -709,7 +717,9 @@ onBeforeUnmount(() => {
   <div ref="wrapperEl" class="relative mt-3 border border-gray-200 rounded p-3 text-xs dark:border-gray-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-sm font-medium">Activity timeline [{{ timelineDateLabel }}]</span>
+        <span class="text-sm font-medium">Activity timeline</span>
+        <span class="rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium dark:text-teal-300">{{ timelineDateLabel }}</span>
+        <span class="text-gray-600 font-mono dark:text-gray-300" aria-label="Current time">{{ currentTimeLabel }}</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :title="monitorError || statusLabel"

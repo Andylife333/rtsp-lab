@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.10.1] - 2026-12-23
+
+### Changed
+
+- Activity timeline: the date is shown as a badge in the active-menu style (teal background/text) and a live `HH:MM:SS` clock was added next to it.
+- Calendar/history block: removed the "History" heading and the stream filter — it now follows the current slide's stream only. The "N clips in YYYY" summary and the right-side year column were replaced by `Calendar YYYY` with a dropdown list of the last 6 years. The vertical "Video + Audio" block was removed; events remain below the calendar.
+- Events feed: timeline dots are aligned with the top edge of the thumbnails.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
@@ -277,6 +285,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.10.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.1
 [1.10.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.0
 [1.9.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.9.0
 [1.8.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.3

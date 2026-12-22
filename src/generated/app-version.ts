@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.10.0'
+export const APP_VERSION = '1.10.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.10.1',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Activity timeline: the date is shown as a badge in the active-menu style (teal background/text) and a live HH:MM:SS clock was added next to it.',
+          'Calendar/history block: removed the "History" heading and the stream filter — it now follows the current slide\'s stream only. The "N clips in YYYY" summary and the right-side year column were replaced by Calendar YYYY with a dropdown list of the last 6 years. The vertical "Video + Audio" block was removed; events remain below the calendar.',
+          'Events feed: timeline dots are aligned with the top edge of the thumbnails.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.10.0',
     date: '2026-12-23',

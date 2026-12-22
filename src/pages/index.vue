@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
       </div>
 
       <ActivityTimeline v-if="currentStream" :source="currentStream.source" />
-      <HistoryTimeline />
+      <HistoryTimeline v-if="currentStream" :source="currentStream.source" />
     </template>
 
     <p v-else class="text-sm text-gray-500 dark:text-gray-400">
