@@ -1,7 +1,7 @@
 {
   "name": "rtsp-lab",
   "type": "module",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "description": "Web UI for viewing and editing RTSP streams: Vue 3 + Vite, Node.js + ffmpeg RTSP→HLS relay, Docker",

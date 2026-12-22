@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.5.0'
+export const APP_VERSION = '1.6.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.0',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'SQLite web viewer (sqlite-web service in docker-compose.yml, container rtsp-lab-sqlite-web): mounts the rtsp-lab-data volume read-only at /data and opens activity.db in read-only mode (-r), so all tables (config, sources, activity, events) can be browsed, sorted, queried and exported to CSV/JSON without risk of modifying the live database.',
+          'Env files now define the viewer ports: .env.development → SQLITE_WEB_PORT=8090 (http://localhost:8090), .env.production → SQLITE_WEB_PORT=8091 (http://192.168.0.140:8091).',
+          'README documents how to open the viewer, view logs, stop it and restrict access.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.5.0',
     date: '2026-12-22',

@@ -25,5 +25,17 @@ services:
       # Persistent background monitor config and activity history
       - rtsp-lab-data:/app/data
 
+  sqlite-web:
+    image: ghcr.io/coleifer/sqlite-web:latest
+    container_name: rtsp-lab-sqlite-web
+    restart: unless-stopped
+    ports:
+      - '${SQLITE_WEB_PORT:-8090}:8080'
+    volumes:
+      # Same SQLite data as the app, mounted read-only
+      - rtsp-lab-data:/data:ro
+    # The image entrypoint already listens on 0.0.0.0:8080; -r opens activity.db read-only
+    command: [-r, activity.db]
+
 volumes:
   rtsp-lab-data:
