@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.6.3'
+export const APP_VERSION = '1.6.4'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.6.4',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'RTSP camera errors like rtsp://… Operation not permitted (camera refuses an extra RTSP session): stream start now pauses briefly after ffprobe so the camera can release the probe session, and automatically retries transient camera errors (3 attempts with growing delay by default; STREAM_START_ATTEMPTS, STREAM_RETRY_DELAY_MS, STREAM_PROBE_RELEASE_MS).',
+          'Stopping a stream (DELETE /api/streams/:id) now waits for ffmpeg to exit (up to 2 s) before responding, so the camera session is released before the next request.',
+          'The player waits for the previous stream to be deleted on the server before starting a new one when switching slides/streams. On a seamless switch (Save), if the camera rejects the extra session, the old stream is stopped, the camera gets a short pause and the start is retried once.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.6.3',
     date: '2026-12-22',

@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.6.4] - 2026-12-22
+
+### Fixed
+
+- RTSP camera errors like `rtsp://… Operation not permitted` (camera refuses an extra RTSP session): stream start now pauses briefly after `ffprobe` so the camera can release the probe session, and automatically retries transient camera errors (3 attempts with growing delay by default; `STREAM_START_ATTEMPTS`, `STREAM_RETRY_DELAY_MS`, `STREAM_PROBE_RELEASE_MS`).
+- Stopping a stream (`DELETE /api/streams/:id`) now waits for ffmpeg to exit (up to 2 s) before responding, so the camera session is released before the next request.
+- The player waits for the previous stream to be deleted on the server before starting a new one when switching slides/streams. On a seamless switch (Save), if the camera rejects the extra session, the old stream is stopped, the camera gets a short pause and the start is retried once.
+
 ## [1.6.3] - 2026-12-22
 
 ### Fixed
@@ -191,6 +199,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.6.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.1

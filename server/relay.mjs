@@ -14,6 +14,9 @@ const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
 const RTSP_TRANSPORT = process.env.RTSP_TRANSPORT || 'tcp'
 const START_TIMEOUT_MS = Number(process.env.STREAM_START_TIMEOUT_MS) || 30_000
 const PROBE_TIMEOUT_MS = Number(process.env.STREAM_PROBE_TIMEOUT_MS) || 15_000
+const STREAM_START_ATTEMPTS = Math.max(1, Number(process.env.STREAM_START_ATTEMPTS) || 3)
+const STREAM_RETRY_DELAY_MS = Number(process.env.STREAM_RETRY_DELAY_MS) || 800
+const STREAM_PROBE_RELEASE_MS = Number(process.env.STREAM_PROBE_RELEASE_MS) || 200
 const IDLE_TIMEOUT_MS = Number(process.env.STREAM_IDLE_TIMEOUT_MS) || 60_000
 const MAX_STREAMS = Number(process.env.MAX_STREAMS) || 6
 const MONITOR_MAX_STREAMS = Number(process.env.MONITOR_MAX_STREAMS) || 8
@@ -101,6 +104,11 @@ function lastError(stderr) {
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+// Camera/RTSP server errors that are often transient (session limit, busy camera, network hiccup)
+function isRetryableRtspError(message) {
+  return /operation not permitted|temporarily unavailable|resource temporarily unavailable|connection refused|connection reset|broken pipe|timed out|input\/output error|no route to host|network is unreachable/i.test(String(message || ''))
 }
 
 function toPositiveNumber(value) {
@@ -406,6 +414,24 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   if (streams.size >= MAX_STREAMS)
     throw new RelayError(429, 'Maximum number of concurrent streams reached')
 
+  let attempt = 0
+  while (attempt < STREAM_START_ATTEMPTS) {
+    attempt++
+    try {
+      return await startStreamAttempt(url, quality, rawAudio)
+    }
+    catch (err) {
+      if (attempt >= STREAM_START_ATTEMPTS || !(err instanceof RelayError) || !isRetryableRtspError(err.message))
+        throw err
+      await delay(STREAM_RETRY_DELAY_MS * attempt)
+      if (streams.size >= MAX_STREAMS)
+        throw new RelayError(429, 'Maximum number of concurrent streams reached')
+    }
+  }
+  throw new RelayError(500, 'Failed to start stream')
+}
+
+async function startStreamAttempt(url, quality, rawAudio) {
   const id = randomBytes(8).toString('hex')
   const dir = path.join(BASE_DIR, id)
   await mkdir(dir, { recursive: true })
@@ -482,6 +508,10 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   }
   streams.set(id, stream)
 
+  // Let the camera release the short ffprobe RTSP session before ffmpeg connects
+  if (STREAM_PROBE_RELEASE_MS > 0)
+    await delay(STREAM_PROBE_RELEASE_MS)
+
   let proc
   try {
     proc = spawn(FFMPEG, buildFfmpegArgs(url, dir, probe, quality, audioEnabled), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
@@ -545,6 +575,32 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   return { ...streamInfo(stream), stats: await readHlsStats(stream) }
 }
 
+async function killProcessAndWait(proc, timeoutMs = 2000) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null)
+    return
+  await new Promise((resolve) => {
+    let settled = false
+    let timer
+    const finish = () => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      resolve()
+    }
+    timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL')
+      }
+      catch {}
+      finish()
+    }, timeoutMs)
+    timer.unref?.()
+    proc.once('close', finish)
+    killQuietly(proc)
+  })
+}
+
 async function stopStream(id) {
   const stream = streams.get(id)
   if (!stream)
@@ -553,9 +609,7 @@ async function stopStream(id) {
   stream.stopping = true
   if (stream.idleTimer)
     clearInterval(stream.idleTimer)
-  const proc = stream.proc
-  if (proc && !stream.exited && proc.exitCode === null)
-    killQuietly(proc)
+  await killProcessAndWait(stream.proc)
   await rm(stream.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {})
   return true
 }
@@ -751,6 +805,11 @@ async function startMonitorProcess(monitor) {
   const hasAudio = Boolean(probe.audio)
   monitor.hasAudio = hasAudio
   const withAudio = monitor.audioEnabled && hasAudio
+
+  if (STREAM_PROBE_RELEASE_MS > 0)
+    await delay(STREAM_PROBE_RELEASE_MS)
+  if (monitor.stopping || monitorsStopping)
+    return
 
   let proc
   try {

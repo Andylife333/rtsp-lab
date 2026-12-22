@@ -62,6 +62,11 @@ export function useStreamPlayer() {
   let hls: Hls | null = null
   let requestId = 0
   let statsTimer: ReturnType<typeof setInterval> | null = null
+  let pendingDelete: Promise<void> = Promise.resolve()
+
+  function delay(ms: number) {
+    return new Promise(resolve => setTimeout(resolve, ms))
+  }
 
   function stopLocalPlayer() {
     if (hls) {
@@ -76,17 +81,39 @@ export function useStreamPlayer() {
     }
   }
 
-  function deleteStream(id: string) {
-    fetch(`/api/streams/${id}`, { method: 'DELETE', keepalive: true }).catch(() => {})
+  function deleteStream(id: string): Promise<void> {
+    const task = fetch(`/api/streams/${id}`, { method: 'DELETE', keepalive: true })
+      .then(() => undefined)
+      .catch(() => undefined)
+    pendingDelete = pendingDelete.then(() => task)
+    return task
   }
 
-  function destroyPlayer() {
+  function destroyPlayer(): Promise<void> {
     stopLocalPlayer()
     if (stream.value) {
       const id = stream.value.id
       stream.value = null
-      deleteStream(id)
+      return deleteStream(id)
     }
+    return pendingDelete
+  }
+
+  async function requestStream(link: string, quality: string, audio: string) {
+    const res = await fetch('/api/streams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: link, quality, audio }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `Server returned error ${res.status}`)
+    return data as StreamInfo
+  }
+
+  function isSessionBusyError(err: unknown) {
+    const message = err instanceof Error ? err.message : String(err || '')
+    return /operation not permitted|session|too many|temporarily unavailable|resource temporarily unavailable/i.test(message)
   }
 
   function stopStatsPolling() {
@@ -194,23 +221,41 @@ export function useStreamPlayer() {
     error.value = ''
     // Seamless switch (quality/audio): the old stream keeps playing until the new one is ready
     const keepCurrent = seamless && Boolean(stream.value)
+    let retained = keepCurrent
     if (keepCurrent) {
       switching.value = true
     }
     else {
       stopStatsPolling()
-      destroyPlayer()
       loading.value = true
+      // Wait until the old stream is fully stopped on the server (camera session released)
+      await destroyPlayer()
+      if (my !== requestId)
+        return
     }
     try {
-      const res = await fetch('/api/streams', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: link, quality, audio }),
-      })
-      const data = await res.json().catch(() => null)
-      if (!res.ok)
-        throw new Error(data?.error || `Server returned error ${res.status}`)
+      let data: StreamInfo
+      try {
+        data = await requestStream(link, quality, audio)
+      }
+      catch (err) {
+        if (retained && isSessionBusyError(err)) {
+          // Camera is busy (often a limit on simultaneous RTSP sessions): free the old
+          // stream on the server, give the camera a moment to release the session, retry.
+          retained = false
+          stopStatsPolling()
+          await destroyPlayer()
+          if (my !== requestId)
+            return
+          await delay(300)
+          if (my !== requestId)
+            return
+          data = await requestStream(link, quality, audio)
+        }
+        else {
+          throw err
+        }
+      }
 
       if (my !== requestId) {
         // while connecting, the user started another stream or a new switch
@@ -219,10 +264,10 @@ export function useStreamPlayer() {
         return
       }
 
-      if (keepCurrent) {
+      if (retained) {
         // replace the old stream with the new one on the same <video>; switching is cleared in tryPlay
         stopStatsPolling()
-        destroyPlayer()
+        await destroyPlayer()
       }
       stream.value = data
       // clear loading before playInVideo so <video> renders and the ref is available
@@ -232,15 +277,16 @@ export function useStreamPlayer() {
     }
     catch (e) {
       if (my === requestId) {
-        if (keepCurrent) {
+        if (retained) {
           // switch failed — keep the old stream playing
           switching.value = false
           error.value = e instanceof Error ? e.message : 'Failed to switch stream'
         }
         else {
           stopStatsPolling()
-          destroyPlayer()
+          await destroyPlayer()
           loading.value = false
+          switching.value = false
           error.value = e instanceof Error ? e.message : 'Failed to start stream'
         }
       }
@@ -257,7 +303,7 @@ export function useStreamPlayer() {
     stopStatsPolling()
     loading.value = false
     switching.value = false
-    destroyPlayer()
+    void destroyPlayer()
   }
 
   return { stream, loading, switching, error, videoEl, start, stop, dispose: stop }
