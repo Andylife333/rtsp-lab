@@ -7,6 +7,7 @@ const links = [
   { name: 'Streams', label: 'Streams' },
   { name: 'Options', label: 'Options' },
   { name: 'Config', label: 'Config' },
+  { name: 'Stats', label: 'Stats' },
   { name: 'About', label: 'About' },
 ] as const
 </script>

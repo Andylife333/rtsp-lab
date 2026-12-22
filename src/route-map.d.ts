@@ -66,6 +66,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    'Stats': RouteRecordInfo<
+      'Stats',
+      '/stats',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     'Streams': RouteRecordInfo<
       'Streams',
       '/streams',
@@ -128,6 +135,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/options.vue': {
       routes:
         | 'Options'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/stats.vue': {
+      routes:
+        | 'Stats'
       views:
         | never
       pathParamNames:

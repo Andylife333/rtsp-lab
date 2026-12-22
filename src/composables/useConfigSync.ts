@@ -26,6 +26,12 @@ export function useConfigSync() {
       })),
       sensitivity: store.data.sensitivity,
       soundThreshold: store.data.soundThreshold,
+      clipThreshold: store.data.clipThreshold,
+      clipReleaseThreshold: store.data.clipReleaseThreshold,
+      clipHoldSec: store.data.clipHoldSec,
+      clipMinSec: store.data.clipMinSec,
+      clipRetentionDays: store.data.clipRetentionDays,
+      clipStorageLimitGb: store.data.clipStorageLimitGb,
     })
   }
 

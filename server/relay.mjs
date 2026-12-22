@@ -3,7 +3,8 @@
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -42,6 +43,17 @@ const MONITOR_AUDIO_BYTES_PER_SECOND = MONITOR_AUDIO_RATE * 2
 const MONITOR_AUDIO_FLOOR_DB = -60
 const DEFAULT_SENSITIVITY = 10
 const DEFAULT_SOUND_THRESHOLD = 30
+const DEFAULT_CLIP_THRESHOLD = 60
+const DEFAULT_CLIP_RELEASE_THRESHOLD = 40
+const DEFAULT_CLIP_HOLD_SEC = 5
+const DEFAULT_CLIP_MIN_SEC = 3
+const DEFAULT_CLIP_RETENTION_DAYS = 30
+const DEFAULT_CLIP_STORAGE_LIMIT_GB = 30
+const MAX_CLIP_HOLD_SEC = 120
+const MAX_CLIP_MIN_SEC = 60
+const MAX_CLIP_RETENTION_DAYS = 365
+const MAX_CLIP_STORAGE_LIMIT_GB = 1000
+const CLIP_RETRY_COOLDOWN_MS = 10_000
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
@@ -76,9 +88,19 @@ let dbStatements = null
 const pendingActivity = new Map()
 /** @type {Set<string>} */
 const activeSourceIds = new Set()
-/** @type {ReturnType<typeof setInterval> | null} */
+/** Global clip recording and retention settings (from the server config). */
+let clipSettings = {
+  clipThreshold: DEFAULT_CLIP_THRESHOLD,
+  clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
+  clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
+  clipMinSec: DEFAULT_CLIP_MIN_SEC,
+  clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
+  clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
+}
+let clipMaintenanceRunning = false
+/** @type {ReturnType<typeof setInterval> | null>} */
 let activityFlushTimer = null
-/** @type {ReturnType<typeof setInterval> | null} */
+/** @type {ReturnType<typeof setInterval> | null>} */
 let activityMaintenanceTimer = null
 let monitorsStopping = false
 /** @type {Promise<void>} */
@@ -745,7 +767,242 @@ function onMonitorData(monitor, chunk) {
     const score = monitorActivityPercent(monitor.prevFrame, frame)
     monitor.prevFrame = frame
     addMonitorPoint(monitor, score)
+    handleClipActivity(monitor, score)
   }
+}
+
+function buildClipArgs(monitor, filePath) {
+  const args = [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-nostdin',
+    '-rtsp_transport',
+    RTSP_TRANSPORT,
+    '-timeout',
+    '15000000',
+    '-i',
+    monitor.url,
+    '-map',
+    '0:v:0',
+  ]
+  const filters = []
+  if (monitor.crop)
+    filters.push(`crop=iw*${monitor.crop.w}:ih*${monitor.crop.h}:iw*${monitor.crop.x}:ih*${monitor.crop.y}`)
+  filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
+  args.push(
+    '-vf',
+    filters.join(','),
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-pix_fmt',
+    'yuv420p',
+    '-g',
+    '30',
+  )
+  if (monitor.audioEnabled && monitor.hasAudio) {
+    args.push(
+      '-map',
+      '0:a:0',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '96k',
+      '-ac',
+      '1',
+      '-ar',
+      '44100',
+    )
+  }
+  else {
+    args.push('-an')
+  }
+  args.push(
+    '-movflags',
+    '+frag_keyframe+empty_moov+default_base_moof',
+    '-f',
+    'mp4',
+    '-y',
+    filePath,
+  )
+  return args
+}
+
+function handleClipActivity(monitor, score) {
+  if (!monitor || monitor.stopping || monitorsStopping)
+    return
+  const rec = monitor.recording
+  if (!rec) {
+    if (score >= clipSettings.clipThreshold && Date.now() >= (monitor.recordingCooldownUntil || 0))
+      startClipRecording(monitor)
+    return
+  }
+  if (rec.stopRequested)
+    return
+  const now = Date.now()
+  if (score < clipSettings.clipReleaseThreshold) {
+    if (!rec.holdStart)
+      rec.holdStart = now
+    if (now - rec.holdStart >= clipSettings.clipHoldSec * 1000)
+      stopClipRecording(monitor)
+  }
+  else {
+    rec.holdStart = null
+  }
+}
+
+function startClipRecording(monitor) {
+  if (monitor.recording || monitor.stopping || monitorsStopping || !dbStatements)
+    return
+  const startedAt = Date.now()
+  const filename = `${monitor.key}-${startedAt}.mp4`
+  const filePath = path.join(CLIPS_DIR, filename)
+  let clipId
+  try {
+    const result = dbStatements.insertClip.run(monitor.key, startedAt, filename, startedAt)
+    clipId = Number(result.lastInsertRowid)
+  }
+  catch (err) {
+    console.error('[clips] failed to create clip record:', err.message)
+    return
+  }
+  let proc
+  try {
+    proc = spawn(FFMPEG, buildClipArgs(monitor, filePath), {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+  }
+  catch (err) {
+    console.error('[clips] failed to start ffmpeg:', err.message)
+    try {
+      dbStatements.deleteClip.run(clipId)
+    }
+    catch {}
+    rm(filePath, { force: true }).catch(() => {})
+    monitor.recordingCooldownUntil = Date.now() + CLIP_RETRY_COOLDOWN_MS
+    return
+  }
+  const rec = {
+    id: clipId,
+    filename,
+    filePath,
+    startedAt,
+    endedAt: null,
+    stopRequested: false,
+    holdStart: null,
+    proc,
+    stderr: [],
+    finalized: false,
+    killTimer: null,
+    finished: null,
+    resolveFinished: null,
+  }
+  rec.finished = new Promise((resolve) => {
+    rec.resolveFinished = resolve
+  })
+  monitor.recording = rec
+  proc.stderr.on('data', (chunk) => {
+    for (const line of chunk.toString().split(/\r?\n/)) {
+      const text = line.trim()
+      if (text) {
+        rec.stderr.push(text)
+        if (rec.stderr.length > 20)
+          rec.stderr.shift()
+      }
+    }
+  })
+  proc.on('error', (err) => {
+    rec.stderr.push(err.message)
+    void finalizeClip(monitor, rec)
+  })
+  proc.on('close', () => {
+    void finalizeClip(monitor, rec)
+  })
+}
+
+function stopClipRecording(monitor) {
+  const rec = monitor.recording
+  if (!rec)
+    return null
+  if (rec.stopRequested)
+    return rec.finished
+  rec.stopRequested = true
+  rec.endedAt = Date.now()
+  rec.holdStart = null
+  const proc = rec.proc
+  if (proc && proc.exitCode === null) {
+    try {
+      proc.kill('SIGINT')
+    }
+    catch {}
+    rec.killTimer = setTimeout(() => {
+      if (proc.exitCode === null) {
+        try {
+          proc.kill('SIGKILL')
+        }
+        catch {}
+      }
+    }, 5000)
+    rec.killTimer.unref?.()
+  }
+  else {
+    void finalizeClip(monitor, rec)
+  }
+  return rec.finished
+}
+
+async function finalizeClip(monitor, rec) {
+  if (rec.finalized)
+    return
+  rec.finalized = true
+  if (rec.killTimer) {
+    clearTimeout(rec.killTimer)
+    rec.killTimer = null
+  }
+  if (monitor.recording === rec)
+    monitor.recording = null
+  const endedAt = rec.endedAt || Date.now()
+  if (!rec.stopRequested)
+    monitor.recordingCooldownUntil = Date.now() + CLIP_RETRY_COOLDOWN_MS
+  try {
+    if (dbStatements) {
+      let sizeBytes = 0
+      try {
+        sizeBytes = (await stat(rec.filePath)).size
+      }
+      catch {}
+      const durationMs = Math.max(0, endedAt - rec.startedAt)
+      const keep = sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000
+      if (keep) {
+        const result = dbStatements.finalizeClip.run(endedAt, durationMs, sizeBytes, 'completed', rec.id)
+        if (!result.changes)
+          await rm(rec.filePath, { force: true }).catch(() => {})
+      }
+      else {
+        dbStatements.deleteClip.run(rec.id)
+        await rm(rec.filePath, { force: true }).catch(() => {})
+      }
+    }
+  }
+  catch (err) {
+    console.error('[clips] failed to finalize clip:', err.message)
+  }
+  rec.resolveFinished?.()
+  enforceClipLimits().catch(() => {})
+}
+
+function stopMonitorRecording(monitor) {
+  if (!monitor || !monitor.recording)
+    return null
+  const promise = stopClipRecording(monitor)
+  if (promise)
+    return promise
+  return null
 }
 
 function onMonitorAudioData(monitor, chunk) {
@@ -764,6 +1021,7 @@ function onMonitorAudioData(monitor, chunk) {
 function scheduleMonitorRestart(monitor, message) {
   if (monitor.stopping || monitorsStopping)
     return
+  void stopMonitorRecording(monitor)
   monitor.status = 'error'
   monitor.error = message
   monitor.prevFrame = null
@@ -864,6 +1122,7 @@ async function startMonitorProcess(monitor) {
 function restartMonitorProcess(monitor) {
   if (monitor.stopping || monitorsStopping)
     return
+  void stopMonitorRecording(monitor)
   if (monitor.restartTimer) {
     clearTimeout(monitor.restartTimer)
     monitor.restartTimer = null
@@ -909,6 +1168,8 @@ function ensureMonitor(entry) {
       hasAudio: null,
       stderr: [],
       stopping: false,
+      recording: null,
+      recordingCooldownUntil: 0,
     }
     monitors.set(key, monitor)
     startMonitorProcess(monitor)
@@ -938,6 +1199,7 @@ function stopMonitor(key) {
   if (!monitor)
     return
   monitor.stopping = true
+  void stopMonitorRecording(monitor)
   if (monitor.restartTimer) {
     clearTimeout(monitor.restartTimer)
     monitor.restartTimer = null
@@ -956,9 +1218,13 @@ function deleteSourceData(sourceId) {
   if (!dbStatements)
     return
   try {
+    const clipFiles = dbStatements.selectSourceClipPaths.all(sourceId)
     dbStatements.deleteSourceActivity.run(sourceId)
     dbStatements.deleteSourceEvents.run(sourceId)
+    dbStatements.deleteSourceClips.run(sourceId)
     dbStatements.deleteSource.run(sourceId)
+    for (const row of clipFiles)
+      rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
   }
   catch (err) {
     console.error('[activity] failed to delete source data:', err.message)
@@ -1073,6 +1339,21 @@ function initSchema() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_events_source_ts ON events(source_id, ts);
+
+    CREATE TABLE IF NOT EXISTS clips (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      path TEXT NOT NULL,
+      duration_ms INTEGER,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'recording',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_clips_source_started ON clips(source_id, started_at);
+    CREATE INDEX IF NOT EXISTS idx_clips_started ON clips(started_at);
   `)
 }
 
@@ -1116,6 +1397,48 @@ function prepareDbStatements() {
       VALUES (1, ?, ?)
       ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
     `),
+    insertClip: db.prepare(`
+      INSERT INTO clips (source_id, started_at, path, status, created_at)
+      VALUES (?, ?, ?, 'recording', ?)
+    `),
+    finalizeClip: db.prepare(`
+      UPDATE clips
+      SET ended_at = ?, duration_ms = ?, size_bytes = ?, status = ?
+      WHERE id = ?
+    `),
+    deleteClip: db.prepare('DELETE FROM clips WHERE id = ?'),
+    selectClipById: db.prepare('SELECT id, source_id, started_at, ended_at, path, duration_ms, size_bytes, status FROM clips WHERE id = ?'),
+    selectClipsBySourceRange: db.prepare(`
+      SELECT id, source_id, started_at, ended_at, duration_ms, size_bytes, status
+      FROM clips
+      WHERE source_id = ? AND started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
+      ORDER BY started_at
+    `),
+    selectSourceClipPaths: db.prepare('SELECT id, path, status FROM clips WHERE source_id = ?'),
+    deleteSourceClips: db.prepare('DELETE FROM clips WHERE source_id = ?'),
+    selectRecordingClips: db.prepare('SELECT id, source_id, started_at, path FROM clips WHERE status = \'recording\''),
+    selectExpiredClips: db.prepare(`
+      SELECT id, path FROM clips
+      WHERE status != 'recording' AND started_at < ?
+      ORDER BY started_at
+    `),
+    selectClipStorageOrder: db.prepare(`
+      SELECT id, path, size_bytes FROM clips
+      WHERE status != 'recording'
+      ORDER BY started_at
+    `),
+    selectClipTotalBytes: db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS bytes FROM clips'),
+    selectClipStats: db.prepare(`
+      SELECT COUNT(*) AS count,
+             COALESCE(SUM(size_bytes), 0) AS bytes,
+             MIN(started_at) AS oldest,
+             MAX(COALESCE(ended_at, started_at)) AS newest,
+             SUM(CASE WHEN status = 'recording' THEN 1 ELSE 0 END) AS recording
+      FROM clips
+    `),
+    countActivity: db.prepare('SELECT COUNT(*) AS count FROM activity'),
+    countSources: db.prepare('SELECT COUNT(*) AS count FROM sources'),
+    countClips: db.prepare('SELECT COUNT(*) AS count FROM clips'),
   }
 }
 
@@ -1166,6 +1489,79 @@ function purgeOldActivity() {
   catch (err) {
     console.error('[activity] retention cleanup failed:', err.message)
   }
+  enforceClipLimits().catch(() => {})
+}
+
+async function removeClipRow(row) {
+  try {
+    dbStatements?.deleteClip.run(row.id)
+  }
+  catch (err) {
+    console.error('[clips] failed to delete clip record:', err.message)
+  }
+  if (row.path)
+    await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
+}
+
+async function reconcileRecordingClips() {
+  if (!dbStatements)
+    return
+  try {
+    const rows = dbStatements.selectRecordingClips.all()
+    for (const row of rows) {
+      const filePath = path.join(CLIPS_DIR, path.basename(row.path))
+      let info = null
+      try {
+        info = await stat(filePath)
+      }
+      catch {}
+      if (!info || !info.isFile() || info.size <= 0) {
+        await removeClipRow(row)
+        continue
+      }
+      const endedAt = Math.max(row.started_at, Math.min(Date.now(), info.mtimeMs))
+      const durationMs = Math.max(0, endedAt - row.started_at)
+      if (durationMs < clipSettings.clipMinSec * 1000) {
+        await removeClipRow(row)
+        continue
+      }
+      dbStatements.finalizeClip.run(endedAt, durationMs, info.size, 'completed', row.id)
+    }
+  }
+  catch (err) {
+    console.error('[clips] failed to reconcile recordings:', err.message)
+  }
+}
+
+async function enforceClipLimits() {
+  if (!dbStatements || clipMaintenanceRunning)
+    return
+  clipMaintenanceRunning = true
+  try {
+    const retentionMs = clipSettings.clipRetentionDays * 24 * 60 * 60 * 1000
+    const expired = dbStatements.selectExpiredClips.all(Date.now() - retentionMs)
+    for (const row of expired)
+      await removeClipRow(row)
+    const limitBytes = clipSettings.clipStorageLimitGb * 1024 ** 3
+    let total = Number(dbStatements.selectClipTotalBytes.get()?.bytes || 0)
+    if (total > limitBytes) {
+      for (const row of dbStatements.selectClipStorageOrder.all()) {
+        if (total <= limitBytes)
+          break
+        const changes = dbStatements.deleteClip.run(row.id).changes
+        if (!changes)
+          continue
+        total -= Number(row.size_bytes || 0)
+        await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
+      }
+    }
+  }
+  catch (err) {
+    console.error('[clips] retention cleanup failed:', err.message)
+  }
+  finally {
+    clipMaintenanceRunning = false
+  }
 }
 
 function clampPercent(value, fallback) {
@@ -1173,6 +1569,13 @@ function clampPercent(value, fallback) {
   if (!Number.isFinite(n))
     return fallback
   return Math.min(100, Math.max(1, Math.round(n)))
+}
+
+function clampInt(value, fallback, min, max) {
+  const n = Number(value)
+  if (!Number.isFinite(n))
+    return fallback
+  return Math.min(max, Math.max(min, Math.round(n)))
 }
 
 function normalizeCropRect(raw) {
@@ -1218,10 +1621,34 @@ function normalizeAppConfig(raw) {
       crop: normalizeCropRect(item.crop),
     })
   }
+  const clipThreshold = clampPercent(raw.clipThreshold, DEFAULT_CLIP_THRESHOLD)
+  const clipReleaseThreshold = Math.min(
+    clipThreshold,
+    clampInt(raw.clipReleaseThreshold, DEFAULT_CLIP_RELEASE_THRESHOLD, 0, 100),
+  )
   return {
     streams,
     sensitivity: clampPercent(raw.sensitivity, DEFAULT_SENSITIVITY),
     soundThreshold: clampPercent(raw.soundThreshold, DEFAULT_SOUND_THRESHOLD),
+    clipThreshold,
+    clipReleaseThreshold,
+    clipHoldSec: clampInt(raw.clipHoldSec, DEFAULT_CLIP_HOLD_SEC, 0, MAX_CLIP_HOLD_SEC),
+    clipMinSec: clampInt(raw.clipMinSec, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC),
+    clipRetentionDays: clampInt(raw.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
+    clipStorageLimitGb: clampInt(raw.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
+  }
+}
+
+function applyClipSettings(config) {
+  if (!config)
+    return
+  clipSettings = {
+    clipThreshold: config.clipThreshold,
+    clipReleaseThreshold: config.clipReleaseThreshold,
+    clipHoldSec: config.clipHoldSec,
+    clipMinSec: config.clipMinSec,
+    clipRetentionDays: config.clipRetentionDays,
+    clipStorageLimitGb: config.clipStorageLimitGb,
   }
 }
 
@@ -1274,9 +1701,11 @@ function getAppConfigResponse() {
 async function saveAppConfig(rawConfig) {
   await monitorReady
   const config = normalizeAppConfig(rawConfig)
+  applyClipSettings(config)
   const now = Date.now()
   dbStatements.upsertConfig.run(JSON.stringify(config), now)
   syncMonitors(deriveEntriesFromConfig(config))
+  enforceClipLimits().catch(() => {})
   return {
     config,
     updatedAt: now,
@@ -1335,12 +1764,17 @@ async function initMonitorStorage() {
 
   const storedConfig = readStoredConfig()
   let entries
-  if (storedConfig)
+  if (storedConfig) {
+    applyClipSettings(storedConfig)
     entries = deriveEntriesFromConfig(storedConfig)
-  else
+  }
+  else {
     entries = dbStatements.selectSources.all().map(row => ({ source: row.source, audio: Boolean(row.audio_enabled) }))
+  }
+  await reconcileRecordingClips()
   syncMonitors(entries)
   purgeOldActivity()
+  enforceClipLimits().catch(() => {})
 
   activityFlushTimer = setInterval(flushActivity, ACTIVITY_FLUSH_MS)
   activityFlushTimer.unref?.()
@@ -1436,11 +1870,113 @@ function getMonitorActivity(rawSource, query = {}) {
   }
 }
 
+function getMonitorClips(rawSource, query = {}) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const now = Date.now()
+  const rawFrom = Number(query?.from)
+  const rawTo = Number(query?.to)
+  let from
+  let to
+  if (Number.isFinite(rawFrom) && Number.isFinite(rawTo) && rawTo > rawFrom) {
+    from = rawFrom
+    to = rawTo
+  }
+  else {
+    to = now + 1
+    from = now - 24 * 60 * 60 * 1000
+  }
+  const clips = []
+  if (source && dbStatements) {
+    const rows = dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
+    for (const row of rows) {
+      const recording = row.status === 'recording'
+      const endedAt = recording ? null : row.ended_at
+      clips.push({
+        id: row.id,
+        startedAt: row.started_at,
+        endedAt,
+        durationMs: recording ? Math.max(0, now - row.started_at) : (row.duration_ms ?? Math.max(0, (endedAt ?? row.started_at) - row.started_at)),
+        sizeBytes: row.size_bytes || 0,
+        status: row.status,
+      })
+    }
+  }
+  return { source, from, to, now, clips }
+}
+
+async function getFileSize(file) {
+  try {
+    return (await stat(file)).size
+  }
+  catch {
+    return 0
+  }
+}
+
+async function getStorageStats() {
+  const dbBytes = await getFileSize(ACTIVITY_DB_FILE)
+    + await getFileSize(`${ACTIVITY_DB_FILE}-wal`)
+    + await getFileSize(`${ACTIVITY_DB_FILE}-shm`)
+  let disk = null
+  try {
+    const info = await statfs(DATA_DIR)
+    const blockSize = Number(info.bsize)
+    const totalBytes = Number(info.blocks) * blockSize
+    const freeBytes = Number(info.bavail) * blockSize
+    disk = {
+      totalBytes,
+      freeBytes,
+      usedBytes: Math.max(0, totalBytes - freeBytes),
+    }
+  }
+  catch {}
+  const clipStats = dbStatements.selectClipStats.get()
+  let activeBytes = 0
+  let recording = 0
+  for (const monitor of monitors.values()) {
+    const rec = monitor.recording
+    if (!rec)
+      continue
+    recording++
+    activeBytes += await getFileSize(rec.filePath)
+  }
+  const clipCount = Number(clipStats?.count || 0)
+  const clipBytes = Number(clipStats?.bytes || 0) + activeBytes
+  return {
+    disk,
+    database: {
+      bytes: dbBytes,
+      rows: {
+        activity: Number(dbStatements.countActivity.get()?.count || 0),
+        sources: Number(dbStatements.countSources.get()?.count || 0),
+        clips: Number(dbStatements.countClips.get()?.count || 0),
+      },
+    },
+    clips: {
+      count: clipCount,
+      sizeBytes: clipBytes,
+      recording,
+      oldestAt: clipStats?.oldest ?? null,
+      newestAt: clipStats?.newest ?? null,
+    },
+    limits: {
+      retentionDays: clipSettings.clipRetentionDays,
+      storageLimitGb: clipSettings.clipStorageLimitGb,
+      threshold: clipSettings.clipThreshold,
+      releaseThreshold: clipSettings.clipReleaseThreshold,
+    },
+  }
+}
+
 export async function stopAllMonitors() {
   monitorsStopping = true
   activeSourceIds.clear()
+  const recordingPromises = []
   for (const monitor of monitors.values()) {
     monitor.stopping = true
+    const pending = stopMonitorRecording(monitor)
+    if (pending)
+      recordingPromises.push(pending)
     if (monitor.restartTimer) {
       clearTimeout(monitor.restartTimer)
       monitor.restartTimer = null
@@ -1449,6 +1985,8 @@ export async function stopAllMonitors() {
       killQuietly(monitor.proc)
     monitor.proc = null
   }
+  if (recordingPromises.length)
+    await Promise.race([Promise.allSettled(recordingPromises), delay(6000)])
   if (activityFlushTimer) {
     clearInterval(activityFlushTimer)
     activityFlushTimer = null
@@ -1475,6 +2013,12 @@ export function killAllMonitorsSync() {
     monitor.stopping = true
     if (monitor.restartTimer)
       clearTimeout(monitor.restartTimer)
+    if (monitor.recording?.proc && monitor.recording.proc.exitCode === null) {
+      try {
+        monitor.recording.proc.kill('SIGKILL')
+      }
+      catch {}
+    }
     killQuietly(monitor.proc)
   }
 }
@@ -1537,6 +2081,87 @@ async function readJsonBody(req, limit = 16 * 1024) {
   }
 }
 
+async function serveClipFile(req, res, filePath) {
+  let info
+  try {
+    info = await stat(filePath)
+    if (!info.isFile())
+      info = null
+  }
+  catch {}
+  if (!info) {
+    sendJson(res, 404, { error: 'Clip file not found' })
+    return
+  }
+  const total = info.size
+  const headers = {
+    'Content-Type': 'video/mp4',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+    ...CORS_HEADERS,
+  }
+  const range = req.headers.range
+  if (typeof range === 'string' && range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+    let start = 0
+    let end = total - 1
+    let valid = Boolean(match)
+    if (match) {
+      if (match[1] === '' && match[2] !== '') {
+        const suffix = Number(match[2])
+        if (Number.isFinite(suffix) && suffix > 0) {
+          start = Math.max(0, total - suffix)
+          end = total - 1
+        }
+        else {
+          valid = false
+        }
+      }
+      else if (match[1] !== '') {
+        start = Number(match[1])
+        end = match[2] === '' ? total - 1 : Math.min(total - 1, Number(match[2]))
+        if (!Number.isFinite(end) || end < start || start >= total)
+          valid = false
+      }
+      else {
+        valid = false
+      }
+    }
+    if (!valid || total <= 0) {
+      res.writeHead(416, {
+        ...headers,
+        'Content-Range': `bytes */${total}`,
+      })
+      res.end()
+      return
+    }
+    res.writeHead(206, {
+      ...headers,
+      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+    })
+    if (req.method === 'HEAD') {
+      res.end()
+      return
+    }
+    createReadStream(filePath, { start, end })
+      .on('error', () => endQuietly(res))
+      .pipe(res)
+    return
+  }
+  res.writeHead(200, {
+    ...headers,
+    'Content-Length': total,
+  })
+  if (req.method === 'HEAD') {
+    res.end()
+    return
+  }
+  createReadStream(filePath)
+    .on('error', () => endQuietly(res))
+    .pipe(res)
+}
+
 /**
  * Handles /api/* and /hls/*. Returns true if the request was handled by the relay.
  */
@@ -1591,6 +2216,31 @@ export async function handleRelayRequest(req, res) {
     const body = await readJsonBody(req)
     await monitorReady
     sendJson(res, 200, getMonitorActivity(body?.source, body))
+    return true
+  }
+
+  if (pathname === '/api/clips' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, getMonitorClips(body?.source, body))
+    return true
+  }
+
+  const clipFileMatch = pathname.match(/^\/api\/clips\/(\d+)\/file$/)
+  if (clipFileMatch && (method === 'GET' || method === 'HEAD')) {
+    await monitorReady
+    const row = dbStatements?.selectClipById.get(Number(clipFileMatch[1]))
+    if (!row) {
+      sendJson(res, 404, { error: 'Clip not found' })
+      return true
+    }
+    await serveClipFile(req, res, path.join(CLIPS_DIR, path.basename(row.path)))
+    return true
+  }
+
+  if (pathname === '/api/stats' && method === 'GET') {
+    await monitorReady
+    sendJson(res, 200, await getStorageStats())
     return true
   }
 

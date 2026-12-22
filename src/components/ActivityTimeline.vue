@@ -16,16 +16,29 @@ const MINUTES_PER_DAY = 24 * 60
 const DAY_MS = 24 * 60 * 60 * 1000
 const HEAT_HEIGHT = 48
 const ROW_GAP = 6
-const AUDIO_Y = HEAT_HEIGHT + ROW_GAP
+const CLIP_STRIP_HEIGHT = 8
+const CLIP_Y = HEAT_HEIGHT + ROW_GAP
+const AUDIO_Y = CLIP_Y + CLIP_STRIP_HEIGHT + ROW_GAP
 const AXIS_HEIGHT = 22
-const CANVAS_HEIGHT = HEAT_HEIGHT + ROW_GAP + HEAT_HEIGHT + AXIS_HEIGHT
+const CANVAS_HEIGHT = AUDIO_Y + HEAT_HEIGHT + AXIS_HEIGHT
 const OVERVIEW_HEIGHT = 10
 const POLL_MS = 5000
+
+interface ClipInterval {
+  id: number
+  startedAt: number
+  endedAt: number | null
+  durationMs: number
+  sizeBytes: number
+  status: string
+}
 
 const store = useStorageStore()
 
 const points = ref<Array<[number, number]>>([])
 const audioPoints = ref<Array<[number, number]>>([])
+const clips = ref<ClipInterval[]>([])
+const selectedClip = ref<ClipInterval | null>(null)
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'error'>('inactive')
 const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
@@ -49,6 +62,7 @@ let requestId = 0
 let contentDrag: { startX: number, startLeft: number, moved: boolean } | null = null
 let overviewDrag = false
 let zoomFrame: number | null = null
+let suppressCanvasClick = false
 
 const threshold = computed(() => store.data.sensitivity)
 const soundThreshold = computed(() => store.data.soundThreshold)
@@ -108,7 +122,7 @@ const hintText = computed(() => {
     text += ' · audio off'
   else if (audioStatus.value === 'none')
     text += ' · no audio'
-  return text
+  return `${text} · click a recorded interval under Video to play`
 })
 
 function heatColor(score: number, limit: number, baseHue: number) {
@@ -139,6 +153,73 @@ function nowMs() {
 
 function pad2(value: number) {
   return String(value).padStart(2, '0')
+}
+
+function clipEndMs(clip: ClipInterval) {
+  if (clip.status === 'recording' || clip.endedAt === null)
+    return nowMs()
+  return clip.endedAt
+}
+
+function clipBounds(clip: ClipInterval) {
+  const start = Math.max(dayStart.value, clip.startedAt)
+  const end = Math.min(dayEnd.value, Math.max(start, clipEndMs(clip)))
+  return { start, end }
+}
+
+function formatTimeOfDay(ts: number) {
+  const d = new Date(ts)
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
+function clipRangeText(clip: ClipInterval) {
+  const end = clipEndMs(clip)
+  const seconds = Math.max(0, Math.round((end - clip.startedAt) / 1000))
+  return `${formatTimeOfDay(clip.startedAt)} – ${formatTimeOfDay(end)} · ${seconds} s`
+}
+
+const selectedClipUrl = computed(() => selectedClip.value ? `/api/clips/${selectedClip.value.id}/file` : '')
+
+function closeClipModal() {
+  selectedClip.value = null
+}
+
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && selectedClip.value)
+    closeClipModal()
+}
+
+function findClipAt(ts: number) {
+  const tolerance = (3 / Math.max(1, canvasWidth.value)) * DAY_MS
+  return clips.value.find((clip) => {
+    const { start, end } = clipBounds(clip)
+    return ts >= start - tolerance && ts <= end + tolerance
+  }) ?? null
+}
+
+function tryOpenClipAt(clientX: number, clientY: number) {
+  const canvas = canvasEl.value
+  if (!canvas)
+    return
+  const rect = canvas.getBoundingClientRect()
+  const localX = clientX - rect.left
+  const localY = clientY - rect.top
+  if (localX < 0 || localX > rect.width || localY < CLIP_Y || localY > CLIP_Y + CLIP_STRIP_HEIGHT)
+    return
+  const ts = dayStart.value + (localX / Math.max(1, rect.width)) * DAY_MS
+  const clip = findClipAt(ts)
+  if (!clip)
+    return
+  hover.value.visible = false
+  selectedClip.value = clip
+}
+
+function onCanvasClick(event: MouseEvent) {
+  if (suppressCanvasClick) {
+    suppressCanvasClick = false
+    return
+  }
+  tryOpenClipAt(event.clientX, event.clientY)
 }
 
 function drawOverview() {
@@ -226,6 +307,7 @@ function draw() {
 
   ctx.fillStyle = 'rgba(148, 163, 184, 0.10)'
   ctx.fillRect(0, 0, cssW, HEAT_HEIGHT)
+  ctx.fillRect(0, CLIP_Y, cssW, CLIP_STRIP_HEIGHT)
   ctx.fillRect(0, AUDIO_Y, cssW, HEAT_HEIGHT)
 
   for (let i = 0; i < MINUTES_PER_DAY; i++) {
@@ -240,6 +322,18 @@ function draw() {
       ctx.fillStyle = heatColor(audioValue, soundLimit, 220)
       ctx.fillRect(x, AUDIO_Y, columnW, HEAT_HEIGHT)
     }
+  }
+
+  // Recorded clip intervals (clickable): thin strip directly under the Video row
+  for (const clip of clips.value) {
+    const { start, end } = clipBounds(clip)
+    if (end < dayStart.value || start > dayEnd.value || end <= start)
+      continue
+    const x1 = ((start - dayStart.value) / DAY_MS) * cssW
+    const x2 = ((end - dayStart.value) / DAY_MS) * cssW
+    const width = Math.max(2, x2 - x1)
+    ctx.fillStyle = clip.status === 'recording' ? 'hsla(0, 85%, 58%, 0.85)' : 'hsl(0, 78%, 52%)'
+    ctx.fillRect(x1, CLIP_Y, width, CLIP_STRIP_HEIGHT)
   }
 
   // Time axis: adaptive ticks depending on zoom (labels stay ~70px+ apart)
@@ -382,7 +476,17 @@ function onContentPointerUp(event: PointerEvent) {
       el.releasePointerCapture(event.pointerId)
   }
   catch {}
+  const moved = contentDrag.moved
   contentDrag = null
+  if (moved) {
+    suppressCanvasClick = true
+    setTimeout(() => {
+      suppressCanvasClick = false
+    }, 0)
+  }
+  else {
+    tryOpenClipAt(event.clientX, event.clientY)
+  }
 }
 
 function scrollFromOverview(clientX: number) {
@@ -462,12 +566,36 @@ function onCanvasMove(event: MouseEvent) {
   }
 }
 
+async function fetchClips(source: string, my: number) {
+  try {
+    const res = await fetch('/api/clips', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, from: dayStart.value, to: dayEnd.value }),
+    })
+    if (!res.ok)
+      return
+    const data = await res.json()
+    if (my !== requestId)
+      return
+    clips.value = Array.isArray(data?.clips) ? data.clips : []
+    if (selectedClip.value) {
+      const updated = clips.value.find(clip => clip.id === selectedClip.value?.id)
+      selectedClip.value = updated ?? null
+    }
+    draw()
+  }
+  catch {}
+}
+
 async function fetchActivity() {
   const source = props.source.trim()
   const my = ++requestId
   if (!source) {
     points.value = []
     audioPoints.value = []
+    clips.value = []
+    selectedClip.value = null
     monitorStatus.value = 'inactive'
     audioStatus.value = 'inactive'
     monitorError.value = ''
@@ -479,7 +607,9 @@ async function fetchActivity() {
     dayStart.value = today
     points.value = []
     audioPoints.value = []
+    clips.value = []
   }
+  const clipsPromise = fetchClips(source, my)
   try {
     const res = await fetch('/api/activity', {
       method: 'POST',
@@ -509,6 +639,7 @@ async function fetchActivity() {
   if (followLive.value)
     scrollToNow()
   updateScrollMetrics()
+  await clipsPromise
 }
 
 watch(() => props.source, () => {
@@ -516,6 +647,8 @@ watch(() => props.source, () => {
   hover.value.visible = false
   points.value = []
   audioPoints.value = []
+  clips.value = []
+  selectedClip.value = null
   fetchActivity()
 })
 
@@ -542,6 +675,7 @@ onMounted(() => {
   })
   fetchActivity()
   window.addEventListener('resize', onWindowResize)
+  window.addEventListener('keydown', onWindowKeydown)
   pollTimer = setInterval(fetchActivity, POLL_MS)
   tickTimer = setInterval(() => {
     draw()
@@ -558,6 +692,7 @@ onBeforeUnmount(() => {
     zoomFrame = null
   }
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('keydown', onWindowKeydown)
   if (pollTimer)
     clearInterval(pollTimer)
   if (tickTimer)
@@ -614,6 +749,7 @@ onBeforeUnmount(() => {
           :style="{ width: `${canvasWidth}px`, height: `${CANVAS_HEIGHT}px` }"
           @mousemove="onCanvasMove"
           @mouseleave="hover.visible = false"
+          @click="onCanvasClick"
         />
       </div>
 
@@ -622,6 +758,8 @@ onBeforeUnmount(() => {
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
           <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Video</span>
         </div>
+        <div :style="{ height: `${ROW_GAP}px` }" />
+        <div :style="{ height: `${CLIP_STRIP_HEIGHT}px` }" />
         <div :style="{ height: `${ROW_GAP}px` }" />
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
           <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Audio</span>
@@ -658,6 +796,38 @@ onBeforeUnmount(() => {
         Audio: {{ hover.audioText }}
       </div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="selectedClip"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Clip playback"
+        @click.self="closeClipModal"
+      >
+        <div class="max-w-3xl w-full overflow-hidden border border-gray-300 rounded-lg bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
+          <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
+            <span class="font-mono">{{ clipRangeText(selectedClip) }}</span>
+            <button
+              type="button"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
+              aria-label="Close"
+              title="Close"
+              @click="closeClipModal"
+            >
+              ✕
+            </button>
+          </div>
+          <video
+            :key="selectedClip.id"
+            :src="selectedClipUrl"
+            controls
+            class="block max-h-[75vh] w-full bg-black"
+          />
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 

@@ -22,6 +22,17 @@ export const DEFAULT_SOUND_THRESHOLD = 30
 export const MIN_SENSITIVITY = 1
 export const MAX_SENSITIVITY = 100
 
+export const DEFAULT_CLIP_THRESHOLD = 60
+export const DEFAULT_CLIP_RELEASE_THRESHOLD = 40
+export const DEFAULT_CLIP_HOLD_SEC = 5
+export const DEFAULT_CLIP_MIN_SEC = 3
+export const DEFAULT_CLIP_RETENTION_DAYS = 30
+export const DEFAULT_CLIP_STORAGE_LIMIT_GB = 30
+export const MAX_CLIP_HOLD_SEC = 120
+export const MAX_CLIP_MIN_SEC = 60
+export const MAX_CLIP_RETENTION_DAYS = 365
+export const MAX_CLIP_STORAGE_LIMIT_GB = 1000
+
 function round4(value: number) {
   return Math.round(value * 10000) / 10000
 }
@@ -30,6 +41,18 @@ function clampSensitivity(value: number) {
   if (!Number.isFinite(value))
     return DEFAULT_SENSITIVITY
   return Math.min(MAX_SENSITIVITY, Math.max(MIN_SENSITIVITY, Math.round(value)))
+}
+
+function clampInt(value: number, fallback: number, min: number, max: number) {
+  if (!Number.isFinite(value))
+    return fallback
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function clampReleaseThreshold(value: number, startThreshold: number) {
+  if (!Number.isFinite(value))
+    return Math.min(DEFAULT_CLIP_RELEASE_THRESHOLD, startThreshold)
+  return Math.min(startThreshold, Math.max(0, Math.round(value)))
 }
 
 function parseCrop(value: unknown): CropRect | null {
@@ -61,19 +84,41 @@ export interface StorageData {
   sensitivity: number
   /** Sound level threshold in percent (1..100): scores at or above it are highlighted as sound */
   soundThreshold: number
+  /** Video activity threshold in percent (1..100) that starts clip recording */
+  clipThreshold: number
+  /** Video activity threshold in percent (0..100) below which recording may stop */
+  clipReleaseThreshold: number
+  /** Seconds to keep recording below clipReleaseThreshold before stopping */
+  clipHoldSec: number
+  /** Clips shorter than this many seconds are discarded */
+  clipMinSec: number
+  /** Days to keep clip files */
+  clipRetentionDays: number
+  /** Total clip storage limit in GB; oldest clips are removed first */
+  clipStorageLimitGb: number
 }
 
 export const STORAGE_LS_KEY = 'rtsp-lab:storage'
 
 export function createEmptyStorage(): StorageData {
-  return { streams: [], sensitivity: DEFAULT_SENSITIVITY, soundThreshold: DEFAULT_SOUND_THRESHOLD }
+  return {
+    streams: [],
+    sensitivity: DEFAULT_SENSITIVITY,
+    soundThreshold: DEFAULT_SOUND_THRESHOLD,
+    clipThreshold: DEFAULT_CLIP_THRESHOLD,
+    clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
+    clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
+    clipMinSec: DEFAULT_CLIP_MIN_SEC,
+    clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
+    clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
+  }
 }
 
 /**
  * Validates and normalizes storage data from localStorage.
  * Old records without audio get audio: 'on'; old records with a "key" field
- * (before sensitivity existed) get the default sensitivity, and records without
- * soundThreshold get the default sound threshold.
+ * (before sensitivity existed) get the default sensitivity, records without
+ * soundThreshold or clip settings get their default values.
  */
 export function parseStorage(value: unknown): { data: StorageData | null, error: string | null } {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -105,16 +150,50 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
     }
   }
 
-  if (raw.sensitivity !== undefined && (typeof raw.sensitivity !== 'number' || !Number.isFinite(raw.sensitivity)))
-    return { data: null, error: 'The "sensitivity" field must be a number between 1 and 100' }
-  if (raw.soundThreshold !== undefined && (typeof raw.soundThreshold !== 'number' || !Number.isFinite(raw.soundThreshold)))
-    return { data: null, error: 'The "soundThreshold" field must be a number between 1 and 100' }
+  const numericKeys = [
+    'sensitivity',
+    'soundThreshold',
+    'clipThreshold',
+    'clipReleaseThreshold',
+    'clipHoldSec',
+    'clipMinSec',
+    'clipRetentionDays',
+    'clipStorageLimitGb',
+  ] as const
+  for (const key of numericKeys) {
+    if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key])))
+      return { data: null, error: `The "${key}" field must be a number` }
+  }
+
+  const sensitivity = typeof raw.sensitivity === 'number' ? clampSensitivity(raw.sensitivity) : DEFAULT_SENSITIVITY
+  const soundThreshold = typeof raw.soundThreshold === 'number' ? clampSensitivity(raw.soundThreshold) : DEFAULT_SOUND_THRESHOLD
+  const clipThreshold = typeof raw.clipThreshold === 'number'
+    ? clampSensitivity(raw.clipThreshold)
+    : DEFAULT_CLIP_THRESHOLD
+  const clipReleaseThreshold = clampReleaseThreshold(
+    typeof raw.clipReleaseThreshold === 'number' ? raw.clipReleaseThreshold : DEFAULT_CLIP_RELEASE_THRESHOLD,
+    clipThreshold,
+  )
 
   return {
     data: {
       streams,
-      sensitivity: typeof raw.sensitivity === 'number' ? clampSensitivity(raw.sensitivity) : DEFAULT_SENSITIVITY,
-      soundThreshold: typeof raw.soundThreshold === 'number' ? clampSensitivity(raw.soundThreshold) : DEFAULT_SOUND_THRESHOLD,
+      sensitivity,
+      soundThreshold,
+      clipThreshold,
+      clipReleaseThreshold,
+      clipHoldSec: typeof raw.clipHoldSec === 'number'
+        ? clampInt(raw.clipHoldSec, DEFAULT_CLIP_HOLD_SEC, 0, MAX_CLIP_HOLD_SEC)
+        : DEFAULT_CLIP_HOLD_SEC,
+      clipMinSec: typeof raw.clipMinSec === 'number'
+        ? clampInt(raw.clipMinSec, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC)
+        : DEFAULT_CLIP_MIN_SEC,
+      clipRetentionDays: typeof raw.clipRetentionDays === 'number'
+        ? clampInt(raw.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS)
+        : DEFAULT_CLIP_RETENTION_DAYS,
+      clipStorageLimitGb: typeof raw.clipStorageLimitGb === 'number'
+        ? clampInt(raw.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB)
+        : DEFAULT_CLIP_STORAGE_LIMIT_GB,
     },
     error: null,
   }
@@ -160,10 +239,17 @@ export const useStorageStore = defineStore('storage', () => {
   }
 
   function setData(next: StorageData) {
+    const clipThreshold = clampSensitivity(next.clipThreshold)
     data.value = {
       streams: next.streams.map(s => ({ source: s.source, quality: s.quality, audio: s.audio, crop: copyCrop(s.crop) })),
       sensitivity: clampSensitivity(next.sensitivity),
       soundThreshold: clampSensitivity(next.soundThreshold),
+      clipThreshold,
+      clipReleaseThreshold: clampReleaseThreshold(next.clipReleaseThreshold, clipThreshold),
+      clipHoldSec: clampInt(next.clipHoldSec, DEFAULT_CLIP_HOLD_SEC, 0, MAX_CLIP_HOLD_SEC),
+      clipMinSec: clampInt(next.clipMinSec, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC),
+      clipRetentionDays: clampInt(next.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
+      clipStorageLimitGb: clampInt(next.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
     }
   }
 
@@ -185,5 +271,47 @@ export const useStorageStore = defineStore('storage', () => {
     data.value.soundThreshold = clampSensitivity(value)
   }
 
-  return { data, hasLocalData, hydrate, setData, addStream, removeStream, setSensitivity, setSoundThreshold }
+  function setClipThreshold(value: number) {
+    const next = clampSensitivity(value)
+    data.value.clipThreshold = next
+    if (data.value.clipReleaseThreshold > next)
+      data.value.clipReleaseThreshold = next
+  }
+
+  function setClipReleaseThreshold(value: number) {
+    data.value.clipReleaseThreshold = clampReleaseThreshold(value, data.value.clipThreshold)
+  }
+
+  function setClipHoldSec(value: number) {
+    data.value.clipHoldSec = clampInt(value, DEFAULT_CLIP_HOLD_SEC, 0, MAX_CLIP_HOLD_SEC)
+  }
+
+  function setClipMinSec(value: number) {
+    data.value.clipMinSec = clampInt(value, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC)
+  }
+
+  function setClipRetentionDays(value: number) {
+    data.value.clipRetentionDays = clampInt(value, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS)
+  }
+
+  function setClipStorageLimitGb(value: number) {
+    data.value.clipStorageLimitGb = clampInt(value, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB)
+  }
+
+  return {
+    data,
+    hasLocalData,
+    hydrate,
+    setData,
+    addStream,
+    removeStream,
+    setSensitivity,
+    setSoundThreshold,
+    setClipThreshold,
+    setClipReleaseThreshold,
+    setClipHoldSec,
+    setClipMinSec,
+    setClipRetentionDays,
+    setClipStorageLimitGb,
+  }
 })

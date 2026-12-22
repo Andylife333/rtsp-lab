@@ -2,9 +2,9 @@
 
 A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) for viewing RTSP streams in the browser.
 
-At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Streams | Options | Config | About**.
+At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Streams | Options | Config | Stats | About**.
 
-Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Streams` — `/streams` (stream editor and RTSP preview), `Options` — `/options` (motion and sound thresholds), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
+Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Streams` — `/streams` (stream editor and RTSP preview), `Options` — `/options` (motion, sound and clip recording/storage settings), `Config` — `/config` (JSON storage), `Stats` — `/stats` (local storage statistics), `About` — `/about` (a short overview of the app), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
 ## Versions (`/versions`, `/about`)
 
@@ -31,6 +31,7 @@ Below the slider is the **activity timeline** (`src/components/ActivityTimeline.
 - the `low … high` color legend sits in the panel header above the timeline, next to a `?` help icon whose tooltip describes zooming, scrolling and the current video/audio thresholds;
 - horizontal scrolling with the mouse wheel or grab-and-drag on the timeline itself (no separate scrollbar); **Ctrl + mouse wheel** zooms the time scale (0.5–8 px/min, default 2) while keeping the time under the cursor in place, with adaptive axis ticks; hover tooltip with time, video activity and audio level (percent and dB);
 - colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, audio scores at or above `soundThreshold` as sound;
+- between the Video and Audio rows there is a thin **clip strip**: recorded clip intervals are drawn as red bars without icons under the Video row; clicking an interval opens a modal window with a video player (`<video>` with HTTP Range support, Esc or clicking the backdrop closes it). The strip is drawn on the same canvas and follows zoom/scroll;
 - the view follows the current time automatically until you scroll away;
 - below the timeline is a thin **day overview strip** spanning 100% of the width: a compressed whole-day heatmap combining video and audio activity, with a viewport window showing which part of the day is visible. Click or drag on the overview to scroll the main timeline;
 - the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored); sources without an audio track show "no audio" and an empty audio row. Streams with `audio: "off"` in the Streams page show "audio off" — new audio points are not recorded, but previously saved audio history remains visible on the timeline (tooltips show its values for past minutes and "audio off" only for minutes without recorded sound).
@@ -100,16 +101,39 @@ A textarea with the storage as JSON — **read-only** (you can select and copy, 
     }
   ],
   "sensitivity": 10,
-  "soundThreshold": 30
+  "soundThreshold": 30,
+  "clipThreshold": 60,
+  "clipReleaseThreshold": 40,
+  "clipHoldSec": 5,
+  "clipMinSec": 3,
+  "clipRetentionDays": 30,
+  "clipStorageLimitGb": 30
 }
 ```
 
-The same JSON is stored in two places: the **server config** (SQLite table `config`, exposed via `GET/PUT /api/config`) is the source of truth, and the browser keeps a copy in `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) as a cache. `src/composables/useConfigSync.ts` (called from the default layout) loads the server config on page start — a fresh browser gets the saved streams from the server — and pushes any local change from Streams or Options back to the server with a short debounce. If the server has no config yet (first start after upgrade), the local browser config is uploaded to the server. If the saved data has no `streams`, `sensitivity` or `soundThreshold`, they default to `[]`, `10` and `30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+The same JSON is stored in two places: the **server config** (SQLite table `config`, exposed via `GET/PUT /api/config`) is the source of truth, and the browser keeps a copy in `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) as a cache. `src/composables/useConfigSync.ts` (called from the default layout) loads the server config on page start — a fresh browser gets the saved streams from the server — and pushes any local change from Streams or Options back to the server with a short debounce. If the server has no config yet (first start after upgrade), the local browser config is uploaded to the server. If the saved data has no `streams`, `sensitivity`, `soundThreshold` or clip fields, they default to `[]`, `10`, `30`, `clipThreshold: 60`, `clipReleaseThreshold: 40`, `clipHoldSec: 5`, `clipMinSec: 3`, `clipRetentionDays: 30`, `clipStorageLimitGb: 30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
 
 ## Options (`src/pages/options.vue`)
 
 - **Motion sensitivity threshold** — slider from 1% to 100% (default 10%); the value is saved immediately to storage as `sensitivity` (replacing the former `"key": "none"` field) and can be reset to the default. Frame activity is measured as the share of pixels that visibly change between consecutive frames; scores at or above this threshold are shown as motion (red) on the Main timeline.
 - **Sound threshold** — slider from 1% to 100% (default 30%); saved immediately as `soundThreshold`. Sound level per second is mapped from −60 dBFS (0%) to 0 dBFS (100%); scores at or above this threshold are shown as sound (red) on the Main timeline. Lower percent means quieter sounds count; the value can be reset to the default.
+
+Clip recording settings (all saved in the same config JSON and synced to the server, one set for all streams):
+
+- **Recording start threshold** — `clipThreshold` (1–100%, default 60%): a clip starts when video activity reaches this value.
+- **Recording stop threshold** — `clipReleaseThreshold` (0–100%, default 40%, cannot exceed the start threshold): activity below this value starts the hold timer.
+- **Hold recording after drop** — `clipHoldSec` (0–120 s, default 5 s): how long recording continues below the stop threshold before the clip is closed; if activity rises again, the same clip continues. These two thresholds plus the hold time form the recording hysteresis.
+- **Minimum clip duration** — `clipMinSec` (0–60 s, default 3 s): shorter clips are discarded together with their file and timeline mark.
+- **Clip retention** — `clipRetentionDays` (1–365 days, default 30): clips older than this are deleted automatically.
+- **Clip storage limit** — `clipStorageLimitGb` (1–1000 GB, default 30): when the total clip size exceeds the limit, the oldest clips are removed first.
+
+## Stats (`src/pages/stats.vue`)
+
+The Stats page (`/stats`, in the header menu) polls `GET /api/stats` and shows local storage on the server:
+
+- **Disk** — free, used and total space of the filesystem containing the data directory, with a usage bar;
+- **Metadata** — size of the SQLite database (`activity.db` plus `-wal`/`-shm`) and row counts for `activity`, `sources` and `clips`;
+- **Clips** — number of clip files, how many are recording now, total clip size, oldest/newest clip, usage against the storage limit and the retention period.
 
 ## Activity, sound and background monitoring
 
@@ -117,10 +141,12 @@ The timeline is fed by the relay, so monitoring works even when the browser wind
 
 - The **server config** is the source of truth for streams and thresholds. When a config is saved via `PUT /api/config`, the relay rebuilds the monitor list from the unique streams (`audio: false` when the stream has `audio: "off"` in Streams) and starts, restarts or stops monitors as needed. The stream's `crop` rectangle is passed to the relay too and used as the **ROI for video activity analysis**; if several streams share the same source, the crop of the first one is used for that source. Changing `crop` (or `audio`) restarts the monitor. Previously collected points are not rewritten, so history may mix old and new ROI settings.
 - For each configured source the relay runs one lightweight background ffmpeg process (after an `ffprobe` check): RTSP over TCP, keyframes only (`-skip_frame nokey`), grayscale conversion, an optional crop filter `crop=iw*w:ih*h:iw*x:ih*y` when the stream has `crop` (otherwise the whole frame), `fps=1`, scaled to 64×36 raw frames for video; if the source has an audio track, the same process also outputs mono 8 kHz `s16le` PCM through an extra pipe. Every second the new frame is compared with the previous one (percentage of pixels whose brightness changed by more than 24 levels, 0–100%) and the RMS of the second of audio is mapped from −60 dBFS (0%) to 0 dBFS (100%). Sources without audio are reported as `audioStatus: "none"`; when audio is turned off for the stream in Streams, the monitor runs video-only and reports `audioStatus: "disabled"`, while the already stored sound history is kept and stays visible on the timeline — neither affects video monitoring. The audio analysis always uses the whole audio track, independent of `crop`.
+- **Clip recording** runs in the background from the same monitor. When video activity reaches `clipThreshold`, the relay starts a separate ffmpeg process for that source (background, independent of the browser), inserts a `clips` row with `status = 'recording'` and writes a fragmented MP4 into `<DATA_DIR>/clips/<sourceId>-<startedAt>.mp4`. The recording uses the stream's `crop` area as ROI (the same `crop=iw*w:ih*h:iw*x:ih*y` filter, then even-dimension scaling; the whole frame when `crop` is null), is re-encoded to H.264 (`libx264`, `ultrafast`, CRF 28, `yuv420p`) and includes audio (AAC mono 44.1 kHz) only when audio is enabled for the stream and the source has an audio track; with `audio: "off"` clips are saved without sound. Recording stops after activity stays below `clipReleaseThreshold` for `clipHoldSec`; clips shorter than `clipMinSec` are deleted. Changing `crop`/`audio`, stopping or restarting the monitor closes the current clip; a failed recorder backs off for 10 s and retries while the activity is still above the threshold. After the clip is closed the file size, duration and `ended_at` are written to SQLite and the `completed` status is set; unfinished recordings left after a crash are reconciled on startup. If several streams share the same source, the recording uses the same crop as the monitor (the first stream's crop).
+- Clip metadata lives in the `clips` SQLite table (`id`, `source_id`, `started_at`, `ended_at`, `path`, `duration_ms`, `size_bytes`, `status`, `created_at`). `POST /api/clips` with `{ source, from, to }` returns the clip intervals for the day (the Main timeline polls it together with activity), and `GET /api/clips/:id/file` streams the MP4 (with `Range` support) for the modal player. `GET /api/stats` returns disk free/used/total, SQLite size and row counts, clip count/size and the active limits. Clip files and rows are removed after `clipRetentionDays` and oldest-first when total clip size exceeds `clipStorageLimitGb` (checked on startup, every 10 minutes and after each clip finishes).
 - Points are queued in memory, merged per source/second and flushed to **SQLite** every second (and before API queries and on shutdown); monitors retry after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
-- Monitors are independent of HLS playback and of open tabs: closing the browser keeps them running, and the timeline shows the history collected in the meantime when you come back.
-- **SQLite storage** lives in `<DATA_DIR>/activity.db` (default `./data/activity.db`, `/app/data/activity.db` in Docker). Tables: `config` (app config JSON), `sources` (monitored sources and audio flag), `activity` (`source_id`, `ts`, `video`, `audio` with a `(source_id, ts)` primary key and a `ts` index), and `events` (reserved for Stage 3 — event clips and notifications; the `DATA_DIR/clips` directory is created for future clip files). Raw 1-second points are kept for `ACTIVITY_RETENTION_DAYS` (default **30 days**, fractional values allowed) and purged on startup and every 10 minutes. `POST /api/activity` supports a `from` / `to` range with a `bucket` size in seconds (the Main timeline requests the current local day with 60-second buckets and gets the maximum video/audio score per minute; ranges up to 32 days are allowed), as well as the legacy `window` parameter for raw 1-second points (up to 60 minutes). Only scores/levels are stored — no audio samples are recorded.
-- The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so config, sources, activity history and future clips survive container restarts and rebuilds. On first start after upgrading from v1.3–v1.4, the legacy `monitor-state.json` is imported into SQLite (sources, video and audio points) and renamed to `monitor-state.json.migrated`.
+- Monitors and clip recorders are independent of HLS playback and of open tabs: closing the browser keeps them running, and the timeline shows the history collected in the meantime when you come back.
+- **SQLite storage** lives in `<DATA_DIR>/activity.db` (default `./data/activity.db`, `/app/data/activity.db` in Docker). Tables: `config` (app config JSON), `sources` (monitored sources and audio flag), `activity` (`source_id`, `ts`, `video`, `audio` with a `(source_id, ts)` primary key and a `ts` index), `clips` (recorded clips metadata) and `events` (reserved for Stage 3 — events and notifications). Raw 1-second points are kept for `ACTIVITY_RETENTION_DAYS` (default **30 days**, fractional values allowed) and purged on startup and every 10 minutes. `POST /api/activity` supports a `from` / `to` range with a `bucket` size in seconds (the Main timeline requests the current local day with 60-second buckets and gets the maximum video/audio score per minute; ranges up to 32 days are allowed), as well as the legacy `window` parameter for raw 1-second points (up to 60 minutes). Only scores/levels and recorded clips are stored.
+- The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so config, sources, activity history and clips survive container restarts and rebuilds. On first start after upgrading from v1.3–v1.4, the legacy `monitor-state.json` is imported into SQLite (sources, video and audio points) and renamed to `monitor-state.json.migrated`.
 - For fine-grained video activity the camera stream should have keyframes roughly once per second; with longer GOPs the frames between keyframes repeat and the video timeline is coarser.
 
 ## How it works
@@ -157,7 +183,7 @@ docker compose --env-file .env.development down          # stop and remove the c
 ```
 
 - The host port is published as `${APP_PORT:-3000}:3000`; change `APP_PORT` in the chosen env file or override it for a single run: `APP_PORT=3020 docker compose --env-file .env.production up -d --build`. Without `--env-file`, Docker Compose looks for `.env` (not present) and falls back to port 3000.
-- The same compose file also starts **`sqlite-web`** (`rtsp-lab-sqlite-web`) on `${SQLITE_WEB_PORT:-8090}:8080` with the `rtsp-lab-data` volume mounted read-only at `/data` and `-r activity.db` (read-only mode). It exposes all SQLite tables (`config`, `sources`, `activity`, `events`), row browsing, sorting, CSV/JSON export and an SQL query tab.
+- The same compose file also starts **`sqlite-web`** (`rtsp-lab-sqlite-web`) on `${SQLITE_WEB_PORT:-8090}:8080` with the `rtsp-lab-data` volume mounted read-only at `/data` and `-r activity.db` (read-only mode). It exposes all SQLite tables (`config`, `sources`, `activity`, `clips`, `events`), row browsing, sorting, CSV/JSON export and an SQL query tab.
 
 ### SQLite web viewer
 
@@ -170,7 +196,7 @@ docker compose --env-file .env.development down          # stop and remove the c
 
 ### Resetting activity history and monitors
 
-`PUT /api/config` with an empty stream list stops all monitors, deletes sources, activity points and events, and saves an empty config (a browser opening the app afterwards receives this empty config instead of re-uploading its local streams):
+`PUT /api/config` with an empty stream list stops all monitors and recorders, deletes sources, activity points, events, clips and clip files, and saves an empty config (a browser opening the app afterwards receives this empty config instead of re-uploading its local streams):
 
 ```bash
 # dev
@@ -216,11 +242,14 @@ pnpm test         # Vitest
 | `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                                                                                                                                                                              |
 | `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                                                                                                                                                                  |
 | `GET`    | `/api/health`                                   | `{ ok: true, streams: N, monitors: M }`                                                                                                                                                                                                                                                                                 |
-| `GET`    | `/api/config`                                   | `{ config: { streams, sensitivity, soundThreshold } \| null, updatedAt }` — server config (source of truth)                                                                                                                                                                                                             |
-| `PUT`    | `/api/config`                                   | `{ streams, sensitivity, soundThreshold }` → normalizes and saves config, rebuilds monitor list, returns `{ config, updatedAt, sources, active, max }`                                                                                                                                                                  |
+| `GET`    | `/api/config`                                   | `{ config: { streams, sensitivity, soundThreshold, clipThreshold, clipReleaseThreshold, clipHoldSec, clipMinSec, clipRetentionDays, clipStorageLimitGb } \| null, updatedAt }` — server config (source of truth)                                                                                                        |
+| `PUT`    | `/api/config`                                   | `{ streams, sensitivity, soundThreshold, clipThreshold, clipReleaseThreshold, clipHoldSec, clipMinSec, clipRetentionDays, clipStorageLimitGb }` → normalizes and saves config, rebuilds monitor list, returns `{ config, updatedAt, sources, active, max }`                                                             |
 | `GET`    | `/api/monitor/config`                           | `{ sources: [...], entries: [{ source, audio }], active: N, max: MONITOR_MAX_STREAMS }` — background monitor sources                                                                                                                                                                                                    |
 | `POST`   | `/api/monitor/config`                           | `{ "sources": [{ "source": "rtsp://...", "audio": true }] }` (plain strings are also accepted, `audio` defaults to `true`) → replaces the monitored list directly (legacy/compat endpoint; `PUT /api/config` is preferred)                                                                                              |
 | `POST`   | `/api/activity`                                 | `{ "source": "rtsp://...", "from": 1766347200000, "to": 1766433600000, "bucket": 60 }` (or legacy `window`: seconds) → `{ source, status, error?, audioStatus, audioEnabled, bucket, from, to, now, updatedAt, audioUpdatedAt, points: [[bucketStartMs, maxPercent], ...], audio: [[bucketStartMs, maxPercent], ...] }` |
+| `POST`   | `/api/clips`                                    | `{ "source": "rtsp://...", "from": 1766347200000, "to": 1766433600000 }` → `{ source, from, to, now, clips: [{ id, startedAt, endedAt, durationMs, sizeBytes, status }] }` (active clips have `endedAt: null` and `status: "recording"`)                                                                                |
+| `GET`    | `/api/clips/:id/file`                           | streams the recorded MP4 clip (supports `Range` requests for the modal video player)                                                                                                                                                                                                                                    |
+| `GET`    | `/api/stats`                                    | `{ disk: { totalBytes, freeBytes, usedBytes } \| null, database: { bytes, rows: { activity, sources, clips } }, clips: { count, sizeBytes, recording, oldestAt, newestAt }, limits: { retentionDays, storageLimitGb, threshold, releaseThreshold } }`                                                                   |
 | `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                                                                                                                                                               |
 
 Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_START_ATTEMPTS` (`3`), `STREAM_RETRY_DELAY_MS` (`800`), `STREAM_PROBE_RELEASE_MS` (`200`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`), `MONITOR_MAX_STREAMS` (`8`), `MONITOR_RETRY_MS` (`5000`), `ACTIVITY_RETENTION_DAYS` (`30`), `DATA_DIR` (`./data`; `/app/data` in Docker).
@@ -234,8 +263,8 @@ Cameras often return `Operation not permitted` when they refuse an extra simulta
 ```
 .env.development    dev env: APP_HOST, APP_PORT=3000, DEV_PORT=3333, SQLITE_WEB_PORT=8090, TZ
 .env.production     prod env: APP_HOST=0.0.0.0, APP_PORT=3010, SQLITE_WEB_PORT=8091, TZ
-data/               runtime data (ignored by git): activity.db (SQLite: config, sources, activity, events),
-                    clips/ (reserved for future Stage 3 clips)
+data/               runtime data (ignored by git): activity.db (SQLite: config, sources, activity, clips, events),
+                    clips/ (recorded MP4 clips)
 server/
   relay.mjs         RTSP → HLS relay + background monitors + SQLite storage (middleware + API)
   index.mjs         standalone server: dist/ + relay
@@ -254,7 +283,7 @@ src/
   modules/          app modules (i18n, pinia, nprogress, pwa)
   pages/            file-based routing: index.vue (Main, /), streams.vue (Streams, /streams),
                     config.vue (Config, /config), about.vue (About, /about), options.vue (Options, /options),
-                    versions.vue (Versions, /versions), [...all].vue — 404
+                    stats.vue (Stats, /stats), versions.vue (Versions, /versions), [...all].vue — 404
   stores/           Pinia stores, auto-imported (storage.ts — stream storage and sensitivity in localStorage)
   styles/           global styles
 ```

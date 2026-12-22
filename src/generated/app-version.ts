@@ -12,9 +12,26 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.8.3'
+export const APP_VERSION = '1.9.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.9.0',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Background clip recording: when video activity reaches the new clipThreshold, the relay starts a separate background ffmpeg recorder for that source and saves a fragmented MP4 clip to <DATA_DIR>/clips/. Recording uses the stream\'s crop ROI (or the whole frame without crop), re-encodes to H.264 with AAC audio only when audio is enabled for the stream, and stops after activity stays below clipReleaseThreshold for clipHoldSec (hysteresis). Clips shorter than clipMinSec are discarded. Active clips are tracked in the new SQLite clips table; unfinished recordings are reconciled on startup and changing crop/audio restarts recording.',
+          'Clip settings in Options and config JSON: clipThreshold (60%), clipReleaseThreshold (40%), clipHoldSec (5 s), clipMinSec (3 s), clipRetentionDays (30 days) and clipStorageLimitGb (30 GB), all with defaults and server synchronization.',
+          'Clip intervals on the Activity timeline: a thin clickable strip between the Video and Audio rows shows recorded intervals as red bars without icons (including the active recording); clicking an interval opens a modal video player. Clips are served with Range support via GET /api/clips/:id/file and listed via POST /api/clips.',
+          'Clip retention: clips older than clipRetentionDays and oldest clips above clipStorageLimitGb are deleted automatically (files and metadata).',
+          'Stats page (/stats) and Stats menu item: shows disk free/used/total, SQLite database size and row counts (activity, sources, clips), clip file count/size, active recordings, oldest/newest clip and storage limits. Backed by GET /api/stats.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.8.3',
     date: '2026-12-22',
