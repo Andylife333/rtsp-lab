@@ -27,6 +27,9 @@ const MONITOR_WIDTH = 64
 const MONITOR_HEIGHT = 36
 const MONITOR_FRAME_SIZE = MONITOR_WIDTH * MONITOR_HEIGHT
 const MONITOR_PIXEL_DELTA = 24
+const MONITOR_AUDIO_RATE = 8000
+const MONITOR_AUDIO_BYTES_PER_SECOND = MONITOR_AUDIO_RATE * 2
+const MONITOR_AUDIO_FLOOR_DB = -60
 const MONITOR_SAVE_DELAY_MS = 10_000
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
@@ -563,8 +566,8 @@ function sanitizeActivityPoints(raw) {
   return [...bySecond.values()].sort((a, b) => a[0] - b[0])
 }
 
-function buildMonitorArgs(url) {
-  return [
+function buildMonitorArgs(url, hasAudio) {
+  const args = [
     '-hide_banner',
     '-loglevel',
     'error',
@@ -579,6 +582,8 @@ function buildMonitorArgs(url) {
     '1',
     '-i',
     url,
+    '-map',
+    '0:v:0',
     '-an',
     '-vf',
     `fps=1,scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT},format=gray`,
@@ -588,6 +593,23 @@ function buildMonitorArgs(url) {
     'gray',
     'pipe:1',
   ]
+  if (hasAudio) {
+    args.push(
+      '-map',
+      '0:a:0',
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      String(MONITOR_AUDIO_RATE),
+      '-c:a',
+      'pcm_s16le',
+      '-f',
+      's16le',
+      'pipe:3',
+    )
+  }
+  return args
 }
 
 function monitorActivityPercent(prev, cur) {
@@ -599,19 +621,40 @@ function monitorActivityPercent(prev, cur) {
   return Math.round((changed / MONITOR_FRAME_SIZE) * 10000) / 100
 }
 
-function addMonitorPoint(monitor, score) {
+function pushMonitorPoint(points, score) {
   const now = Date.now()
   const second = Math.floor(now / 1000) * 1000
-  const last = monitor.points.at(-1)
+  const last = points.at(-1)
   if (last && last[0] === second)
     last[1] = score
   else
-    monitor.points.push([second, score])
+    points.push([second, score])
   const cutoff = now - ACTIVITY_MAX_AGE_MS
-  while (monitor.points.length && monitor.points[0][0] < cutoff)
-    monitor.points.shift()
-  monitor.updatedAt = now
+  while (points.length && points[0][0] < cutoff)
+    points.shift()
   scheduleMonitorPersist()
+  return now
+}
+
+function addMonitorPoint(monitor, score) {
+  monitor.updatedAt = pushMonitorPoint(monitor.points, score)
+}
+
+function addMonitorAudioPoint(monitor, score) {
+  monitor.audioUpdatedAt = pushMonitorPoint(monitor.audioPoints, score)
+}
+
+function monitorAudioPercent(block) {
+  const samples = MONITOR_AUDIO_RATE
+  let sum = 0
+  for (let i = 0; i < samples; i++) {
+    const sample = block.readInt16LE(i * 2)
+    sum += sample * sample
+  }
+  const rms = Math.sqrt(sum / samples)
+  const dbfs = rms > 0 ? 20 * Math.log10(rms / 32768) : MONITOR_AUDIO_FLOOR_DB
+  const percent = ((dbfs - MONITOR_AUDIO_FLOOR_DB) / -MONITOR_AUDIO_FLOOR_DB) * 100
+  return Math.round(Math.min(100, Math.max(0, percent)) * 100) / 100
 }
 
 function onMonitorData(monitor, chunk) {
@@ -631,6 +674,19 @@ function onMonitorData(monitor, chunk) {
   }
 }
 
+function onMonitorAudioData(monitor, chunk) {
+  if (!chunk || !chunk.length)
+    return
+  monitor.audioBuf = monitor.audioBuf.length ? Buffer.concat([monitor.audioBuf, chunk]) : chunk
+  while (monitor.audioBuf.length >= MONITOR_AUDIO_BYTES_PER_SECOND) {
+    const block = monitor.audioBuf.subarray(0, MONITOR_AUDIO_BYTES_PER_SECOND)
+    monitor.audioBuf = monitor.audioBuf.length === MONITOR_AUDIO_BYTES_PER_SECOND
+      ? Buffer.alloc(0)
+      : Buffer.from(monitor.audioBuf.subarray(MONITOR_AUDIO_BYTES_PER_SECOND))
+    addMonitorAudioPoint(monitor, monitorAudioPercent(block))
+  }
+}
+
 function scheduleMonitorRestart(monitor, message) {
   if (monitor.stopping || monitorsStopping)
     return
@@ -638,6 +694,7 @@ function scheduleMonitorRestart(monitor, message) {
   monitor.error = message
   monitor.prevFrame = null
   monitor.buf = Buffer.alloc(0)
+  monitor.audioBuf = Buffer.alloc(0)
   if (monitor.restartTimer)
     clearTimeout(monitor.restartTimer)
   monitor.restartTimer = setTimeout(() => {
@@ -647,18 +704,43 @@ function scheduleMonitorRestart(monitor, message) {
   monitor.restartTimer.unref?.()
 }
 
-function startMonitorProcess(monitor) {
-  if (monitor.stopping || monitorsStopping)
+async function startMonitorProcess(monitor) {
+  if (monitor.stopping || monitorsStopping || monitor.probing)
     return
+  monitor.probing = true
   monitor.status = 'connecting'
   monitor.error = null
   monitor.prevFrame = null
   monitor.buf = Buffer.alloc(0)
+  monitor.audioBuf = Buffer.alloc(0)
   monitor.stderr = []
+
+  let probe
+  try {
+    probe = await runProbe(monitor.url)
+  }
+  finally {
+    monitor.probing = false
+  }
+  if (monitor.stopping || monitorsStopping)
+    return
+  if (!probe.ok) {
+    scheduleMonitorRestart(monitor, probe.error || 'Failed to connect to the stream')
+    return
+  }
+  if (!probe.video) {
+    scheduleMonitorRestart(monitor, 'No video track found in the stream')
+    return
+  }
+  const hasAudio = Boolean(probe.audio)
+  monitor.hasAudio = hasAudio
 
   let proc
   try {
-    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, hasAudio), {
+      windowsHide: true,
+      stdio: hasAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
+    })
   }
   catch (err) {
     scheduleMonitorRestart(monitor, `Failed to start ffmpeg: ${err.message}`)
@@ -667,6 +749,11 @@ function startMonitorProcess(monitor) {
   monitor.proc = proc
 
   proc.stdout.on('data', chunk => onMonitorData(monitor, chunk))
+  if (hasAudio) {
+    const audioOut = proc.stdio[3]
+    if (audioOut)
+      audioOut.on('data', chunk => onMonitorAudioData(monitor, chunk))
+  }
   proc.stderr.on('data', (chunk) => {
     const text = chunk.toString()
     for (const line of text.split(/\r?\n/)) {
@@ -694,7 +781,7 @@ function startMonitorProcess(monitor) {
   })
 }
 
-function ensureMonitor(url, points = []) {
+function ensureMonitor(url, points = [], audioPoints = []) {
   const key = activityKey(url)
   let monitor = monitors.get(key)
   if (!monitor) {
@@ -705,18 +792,23 @@ function ensureMonitor(url, points = []) {
       error: null,
       proc: null,
       restartTimer: null,
+      probing: false,
       prevFrame: null,
       buf: Buffer.alloc(0),
+      audioBuf: Buffer.alloc(0),
+      hasAudio: null,
       stderr: [],
       points: sanitizeActivityPoints(points),
       updatedAt: Date.now(),
+      audioPoints: sanitizeActivityPoints(audioPoints),
+      audioUpdatedAt: 0,
       stopping: false,
     }
     monitors.set(key, monitor)
   }
   else {
     monitor.stopping = false
-    if (!monitor.proc && !monitor.restartTimer)
+    if (!monitor.proc && !monitor.restartTimer && !monitor.probing)
       startMonitorProcess(monitor)
     return monitor
   }
@@ -750,15 +842,21 @@ function syncMonitors(sources, savedActivity = null) {
   }
   for (const url of limited) {
     const key = activityKey(url)
-    const saved = savedActivity && Array.isArray(savedActivity[key]?.points) ? savedActivity[key].points : []
-    ensureMonitor(url, saved)
+    const saved = savedActivity && typeof savedActivity[key] === 'object' ? savedActivity[key] : null
+    ensureMonitor(url, saved?.points || [], saved?.audioPoints || [])
   }
 }
 
 function serializeMonitorState() {
   const activity = {}
-  for (const monitor of monitors.values())
-    activity[monitor.key] = { updatedAt: monitor.updatedAt || null, points: monitor.points }
+  for (const monitor of monitors.values()) {
+    activity[monitor.key] = {
+      updatedAt: monitor.updatedAt || null,
+      points: monitor.points,
+      audioUpdatedAt: monitor.audioUpdatedAt || null,
+      audioPoints: monitor.audioPoints,
+    }
+  }
   return {
     version: 1,
     savedAt: Date.now(),
@@ -842,17 +940,20 @@ function getMonitorActivity(rawSource, rawWindow) {
   const now = Date.now()
   const monitor = source ? monitors.get(activityKey(source)) : null
   if (!monitor) {
-    return { source, status: 'inactive', window: windowSeconds, now, points: [] }
+    return { source, status: 'inactive', audioStatus: 'inactive', window: windowSeconds, now, points: [], audio: [] }
   }
   const from = now - windowSeconds * 1000
   return {
     source,
     status: monitor.status,
     error: monitor.error || undefined,
+    audioStatus: monitor.hasAudio === false ? 'none' : monitor.status,
     window: windowSeconds,
     now,
     updatedAt: monitor.updatedAt,
+    audioUpdatedAt: monitor.audioUpdatedAt || undefined,
     points: monitor.points.filter(point => point[0] >= from),
+    audio: monitor.audioPoints.filter(point => point[0] >= from),
   }
 }
 

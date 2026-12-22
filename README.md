@@ -4,7 +4,7 @@ A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3
 
 At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Editor | Config | About | Options**.
 
-Routes: `Main` — `/` (stream slider + activity timeline), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (motion sensitivity threshold), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
+Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Editor` — `/editor` (stream editor and RTSP preview), `Config` — `/config` (JSON storage), `About` — `/about` (a short overview of the app), `Options` — `/options` (motion and sound thresholds), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
 ## Versions (`/versions`, `/about`)
 
@@ -24,13 +24,13 @@ The home page shows the streams from storage (as edited in Editor) as a **horizo
 - only the active slide plays automatically (with its `quality` and `audio`); when switching, the previous stream is stopped on the server and a new one is started; leaving the page stops the stream;
 - if a stream fails to start, an error is shown in the slide window; if storage is empty, there is a hint to add streams in Editor.
 
-Below the slider is the **frame activity timeline** (`src/components/ActivityTimeline.vue`):
+Below the slider is the **activity timeline** (`src/components/ActivityTimeline.vue`) with two synchronized heatmap rows — **Video** (frame change) and **Sound** (audio level):
 
-- a scrollable **heatmap strip** of frame-change activity for the active stream: one score per second, the relay keeps the last 60 minutes per source;
-- window switch **5m | 15m | 60m** (default **15 min**), horizontal scrolling with the scrollbar or the mouse wheel, hover tooltip with time and activity score;
-- colors go from dark teal (calm) through green/yellow to red; scores at or above the sensitivity threshold from Options are highlighted as motion;
+- each row has one score per second; the relay keeps the last 60 minutes per source;
+- window switch **5m | 15m | 60m** (default **15 min**), horizontal scrolling with the scrollbar or the mouse wheel, hover tooltip with time, video activity and sound level (percent and dB);
+- colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, sound scores at or above `soundThreshold` as sound;
 - the view follows "now" automatically; if you scroll back, a **Now →** button returns to the latest data;
-- the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored).
+- the status dot shows the background monitor state (Monitoring / Connecting… / Monitor offline / Not monitored); sources without an audio track show "no audio" and an empty sound row.
 
 The shared playback logic (POST `/api/streams`, hls.js, stats polling, stop/cancel) lives in the `src/composables/useStreamPlayer.ts` composable and is used by both Main and Editor.
 
@@ -96,27 +96,28 @@ A textarea with the storage as JSON — **read-only** (you can select and copy, 
       }
     }
   ],
-  "sensitivity": 10
+  "sensitivity": 10,
+  "soundThreshold": 30
 }
 ```
 
-Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor, Options and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop) and Options (sensitivity threshold). If the saved data has no `streams` or `sensitivity`, they default to `[]` and `10`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+Storage lives in the browser's `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) — it persists after the browser is closed and is shared by Editor, Options and Config. It is populated in Editor (adding/removing streams, Quality, Audio and Crop) and Options (video sensitivity and sound threshold). If the saved data has no `streams`, `sensitivity` or `soundThreshold`, they default to `[]`, `10` and `30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
 
 ## Options (`src/pages/options.vue`)
 
-- **Motion sensitivity threshold** — slider from 1% to 100% (default 10%); the value is saved immediately to storage as `sensitivity` (replacing the former `"key": "none"` field) and can be reset to the default.
-- Frame activity is measured as the share of pixels that visibly change between consecutive frames; scores at or above this threshold are shown as motion (red) on the Main timeline.
+- **Motion sensitivity threshold** — slider from 1% to 100% (default 10%); the value is saved immediately to storage as `sensitivity` (replacing the former `"key": "none"` field) and can be reset to the default. Frame activity is measured as the share of pixels that visibly change between consecutive frames; scores at or above this threshold are shown as motion (red) on the Main timeline.
+- **Sound threshold** — slider from 1% to 100% (default 30%); saved immediately as `soundThreshold`. Sound level per second is mapped from −60 dBFS (0%) to 0 dBFS (100%); scores at or above this threshold are shown as sound (red) on the Main timeline. Lower percent means quieter sounds count; the value can be reset to the default.
 
-## Frame activity and background monitoring
+## Activity, sound and background monitoring
 
 The timeline is fed by the relay, so monitoring works even when the browser window is closed:
 
 - `src/composables/useMonitorSync.ts` (called from the default layout) sends the unique stream sources from storage to `POST /api/monitor/config` whenever the stream list changes. A fresh browser without local storage does not overwrite the monitor list already saved on the server.
-- For each configured source the relay runs a lightweight background ffmpeg process: RTSP over TCP, keyframes only (`-skip_frame nokey`), `fps=1`, scaled to 64×36 grayscale raw frames. Every second the new frame is compared with the previous one; the score is the percentage of pixels whose brightness changed by more than 24 levels (0–100%).
-- Each monitor keeps a ring buffer of the last **60 minutes** (1 point per second) in memory, retries after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
+- For each configured source the relay runs one lightweight background ffmpeg process (after an `ffprobe` check): RTSP over TCP, keyframes only (`-skip_frame nokey`), `fps=1`, scaled to 64×36 grayscale raw frames for video; if the source has an audio track, the same process also outputs mono 8 kHz `s16le` PCM through an extra pipe. Every second the new frame is compared with the previous one (percentage of pixels whose brightness changed by more than 24 levels, 0–100%) and the RMS of the second of audio is mapped from −60 dBFS (0%) to 0 dBFS (100%). Sources without audio are reported as `audioStatus: "none"` and do not affect video monitoring.
+- Each monitor keeps ring buffers of the last **60 minutes** (1 point per second) for both video (`points`) and audio (`audioPoints`), retries after 5 s if the source fails, and the number of monitors is limited by `MONITOR_MAX_STREAMS` (default 8).
 - Monitors are independent of HLS playback and of open tabs: closing the browser keeps them running, and the timeline shows the history collected in the meantime when you come back.
-- Monitor sources and activity history are persisted to `<DATA_DIR>/monitor-state.json` (default `./data/monitor-state.json`, `/app/data/monitor-state.json` in Docker) every 10 s and on shutdown. The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so the configuration and history survive container restarts and rebuilds.
-- For fine-grained activity the camera stream should have keyframes roughly once per second; with longer GOPs the frames between keyframes repeat and the timeline is coarser.
+- Monitor sources, video and audio history are persisted to `<DATA_DIR>/monitor-state.json` (default `./data/monitor-state.json`, `/app/data/monitor-state.json` in Docker) every 10 s and on shutdown. The Docker compose file mounts a named volume `rtsp-lab-data` at `/app/data`, so the configuration and history survive container restarts and rebuilds. Only scores/levels are stored — no audio samples are recorded.
+- For fine-grained video activity the camera stream should have keyframes roughly once per second; with longer GOPs the frames between keyframes repeat and the video timeline is coarser.
 
 ## How it works
 
@@ -175,17 +176,17 @@ pnpm test         # Vitest
 
 ## Relay API
 
-| Method   | Path                                            | Description                                                                                                                                                              |
-| -------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST`   | `/api/streams`                                  | `{ "url": "rtsp://...", "quality": "low\|middle\|high", "audio": "on\|off" }` → `{ id, hlsUrl, transport, quality, video, audio, format, stats, status }` or `{ error }` |
-| `GET`    | `/api/streams/:id`                              | stream state and fresh stats (`stats.bitrate` in bit/s); `404` if the stream has stopped                                                                                 |
-| `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                               |
-| `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                   |
-| `GET`    | `/api/health`                                   | `{ ok: true, streams: N, monitors: M }`                                                                                                                                  |
-| `GET`    | `/api/monitor/config`                           | `{ sources: [...], active: N, max: MONITOR_MAX_STREAMS }` — background monitor sources                                                                                   |
-| `POST`   | `/api/monitor/config`                           | `{ "sources": ["rtsp://..."] }` → replaces the monitored source list (starts/stops background monitors, persists state)                                                  |
-| `POST`   | `/api/activity`                                 | `{ "source": "rtsp://...", "window": 900 }` → `{ source, status, error?, window, now, updatedAt, points: [[timestampMs, percent], ...] }`                                |
-| `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                |
+| Method   | Path                                            | Description                                                                                                                                                                                                  |
+| -------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/api/streams`                                  | `{ "url": "rtsp://...", "quality": "low\|middle\|high", "audio": "on\|off" }` → `{ id, hlsUrl, transport, quality, video, audio, format, stats, status }` or `{ error }`                                     |
+| `GET`    | `/api/streams/:id`                              | stream state and fresh stats (`stats.bitrate` in bit/s); `404` if the stream has stopped                                                                                                                     |
+| `DELETE` | `/api/streams/:id`                              | stop the stream and delete temporary files                                                                                                                                                                   |
+| `GET`    | `/api/streams`                                  | list of active streams                                                                                                                                                                                       |
+| `GET`    | `/api/health`                                   | `{ ok: true, streams: N, monitors: M }`                                                                                                                                                                      |
+| `GET`    | `/api/monitor/config`                           | `{ sources: [...], active: N, max: MONITOR_MAX_STREAMS }` — background monitor sources                                                                                                                       |
+| `POST`   | `/api/monitor/config`                           | `{ "sources": ["rtsp://..."] }` → replaces the monitored source list (starts/stops background monitors, persists state)                                                                                      |
+| `POST`   | `/api/activity`                                 | `{ "source": "rtsp://...", "window": 900 }` → `{ source, status, error?, audioStatus, window, now, updatedAt, audioUpdatedAt, points: [[timestampMs, percent], ...], audio: [[timestampMs, percent], ...] }` |
+| `GET`    | `/hls/:id/index.m3u8`, `/hls/:id/seg_NNNNNN.ts` | HLS playlist and segments                                                                                                                                                                                    |
 
 Environment variables: `APP_PORT` / `APP_HOST` (standalone server; `.env.production` sets `3010` / `0.0.0.0`), `PORT` / `HOST` (Docker container, `3000` / `127.0.0.1` by default, override `APP_*`), `FFMPEG_PATH`, `FFPROBE_PATH`, `RTSP_TRANSPORT` (`tcp`), `STREAM_START_TIMEOUT_MS` (`30000`), `STREAM_PROBE_TIMEOUT_MS` (`15000`), `STREAM_IDLE_TIMEOUT_MS` (`60000`), `MAX_STREAMS` (`6`), `MONITOR_MAX_STREAMS` (`8`), `MONITOR_RETRY_MS` (`5000`), `DATA_DIR` (`./data`; `/app/data` in Docker).
 
@@ -205,7 +206,7 @@ public/             static assets (favicon, PWA icons, fonts)
 src/
   App.vue           root component, <head> via useHead
   main.ts           entry point (ViteSSG + module installation)
-  components/       components, auto-imported (ActivityTimeline.vue — Main activity heatmap)
+  components/       components, auto-imported (ActivityTimeline.vue — Main video and sound heatmaps)
   composables/      composables, auto-imported (dark.ts — dark theme, useStreamPlayer.ts — stream playback,
                     useMonitorSync.ts — syncs stream sources to background monitors)
   generated/        app-version.ts — auto-generated APP_VERSION and CHANGELOG (do not edit manually)

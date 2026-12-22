@@ -18,6 +18,7 @@ export interface StreamConfig {
 }
 
 export const DEFAULT_SENSITIVITY = 10
+export const DEFAULT_SOUND_THRESHOLD = 30
 export const MIN_SENSITIVITY = 1
 export const MAX_SENSITIVITY = 100
 
@@ -56,24 +57,27 @@ function copyCrop(crop: CropRect | null | undefined): CropRect | null {
 
 export interface StorageData {
   streams: StreamConfig[]
-  /** Activity threshold in percent (1..100): scores at or above it are highlighted as motion */
+  /** Video activity threshold in percent (1..100): scores at or above it are highlighted as motion */
   sensitivity: number
+  /** Sound level threshold in percent (1..100): scores at or above it are highlighted as sound */
+  soundThreshold: number
 }
 
 export const STORAGE_LS_KEY = 'rtsp-lab:storage'
 
 export function createEmptyStorage(): StorageData {
-  return { streams: [], sensitivity: DEFAULT_SENSITIVITY }
+  return { streams: [], sensitivity: DEFAULT_SENSITIVITY, soundThreshold: DEFAULT_SOUND_THRESHOLD }
 }
 
 /**
  * Validates and normalizes storage data from localStorage.
  * Old records without audio get audio: 'on'; old records with a "key" field
- * (before sensitivity existed) get the default sensitivity.
+ * (before sensitivity existed) get the default sensitivity, and records without
+ * soundThreshold get the default sound threshold.
  */
 export function parseStorage(value: unknown): { data: StorageData | null, error: string | null } {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    return { data: null, error: 'Expected a JSON object like { "streams": [ ... ], "sensitivity": 10 }' }
+    return { data: null, error: 'Expected a JSON object like { "streams": [ ... ], "sensitivity": 10, "soundThreshold": 30 }' }
 
   const raw = value as Record<string, unknown>
   const streams: StreamConfig[] = []
@@ -103,11 +107,14 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
 
   if (raw.sensitivity !== undefined && (typeof raw.sensitivity !== 'number' || !Number.isFinite(raw.sensitivity)))
     return { data: null, error: 'The "sensitivity" field must be a number between 1 and 100' }
+  if (raw.soundThreshold !== undefined && (typeof raw.soundThreshold !== 'number' || !Number.isFinite(raw.soundThreshold)))
+    return { data: null, error: 'The "soundThreshold" field must be a number between 1 and 100' }
 
   return {
     data: {
       streams,
       sensitivity: typeof raw.sensitivity === 'number' ? clampSensitivity(raw.sensitivity) : DEFAULT_SENSITIVITY,
+      soundThreshold: typeof raw.soundThreshold === 'number' ? clampSensitivity(raw.soundThreshold) : DEFAULT_SOUND_THRESHOLD,
     },
     error: null,
   }
@@ -156,6 +163,7 @@ export const useStorageStore = defineStore('storage', () => {
     data.value = {
       streams: next.streams.map(s => ({ source: s.source, quality: s.quality, audio: s.audio, crop: copyCrop(s.crop) })),
       sensitivity: clampSensitivity(next.sensitivity),
+      soundThreshold: clampSensitivity(next.soundThreshold),
     }
   }
 
@@ -173,5 +181,9 @@ export const useStorageStore = defineStore('storage', () => {
     data.value.sensitivity = clampSensitivity(value)
   }
 
-  return { data, hasLocalData, hydrate, setData, addStream, removeStream, setSensitivity }
+  function setSoundThreshold(value: number) {
+    data.value.soundThreshold = clampSensitivity(value)
+  }
+
+  return { data, hasLocalData, hydrate, setData, addStream, removeStream, setSensitivity, setSoundThreshold }
 })

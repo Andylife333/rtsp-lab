@@ -12,9 +12,32 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.3.0'
+export const APP_VERSION = '1.4.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.4.0',
+    date: '2026-12-22',
+    summary: 'Sound-level timeline and the sound threshold option.',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Sound timeline: a second heatmap row ("Sound") below the video activity in ActivityTimeline, sharing the same window switcher (5m / 15m / 60m, default 15m), scroll position, time axis and hover tooltip; the tooltip shows both video activity and sound level (percent and dB).',
+          'Background audio monitoring: the monitor ffmpeg now also outputs the audio track (s16le, 8 kHz, mono) through an extra pipe on the same RTSP connection; RMS is calculated once per second and mapped to percent (0% = −60 dBFS, 100% = 0 dBFS). Up to 60 minutes of audioPoints are stored in monitor-state.json; sources without an audio track are detected by the probe and shown as "no audio" without breaking video monitoring.',
+          'Options — Sound threshold: a second slider (1–100%, default 30%) saved to the storage JSON as soundThreshold; scores at or above it are highlighted as sound on the timeline (more sensitive = lower percent).',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Storage schema is now { streams, sensitivity, soundThreshold }; old records receive the default sound threshold.',
+          'POST /api/activity returns audio, audioStatus and audioUpdatedAt in addition to the video points; the Main timeline panel is now titled "Activity timeline".',
+          'README, About and CHANGELOG document the sound timeline and background audio monitoring.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.3.0',
     date: '2026-12-22',

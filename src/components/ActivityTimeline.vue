@@ -10,14 +10,18 @@ const props = defineProps<{
 const WINDOW_OPTIONS = [5, 15, 60] as const
 const PX_PER_SECOND = 2
 const HEAT_HEIGHT = 48
+const ROW_GAP = 6
+const AUDIO_Y = HEAT_HEIGHT + ROW_GAP
 const AXIS_HEIGHT = 22
-const CANVAS_HEIGHT = HEAT_HEIGHT + AXIS_HEIGHT
+const CANVAS_HEIGHT = HEAT_HEIGHT + ROW_GAP + HEAT_HEIGHT + AXIS_HEIGHT
 
 const store = useStorageStore()
 
 const windowMinutes = ref<number>(15)
 const points = ref<Array<[number, number]>>([])
+const audioPoints = ref<Array<[number, number]>>([])
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'error'>('inactive')
+const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none'>('inactive')
 const monitorError = ref('')
 const serverOffset = ref(0)
 const followLive = ref(true)
@@ -26,21 +30,26 @@ const scrollEl = ref<HTMLElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 const wrapperEl = ref<HTMLElement | null>(null)
 
-const hover = ref({ visible: false, x: 0, y: 0, time: '', text: '' })
+const hover = ref({ visible: false, x: 0, y: 0, time: '', videoText: '', audioText: '' })
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let requestId = 0
 
 const threshold = computed(() => store.data.sensitivity)
+const soundThreshold = computed(() => store.data.soundThreshold)
 const windowSeconds = computed(() => windowMinutes.value * 60)
 const canvasWidth = computed(() => windowSeconds.value * PX_PER_SECOND)
-const pointsBySecond = computed(() => {
+
+function toSecondsMap(list: Array<[number, number]>) {
   const map = new Map<number, number>()
-  for (const [t, v] of points.value)
+  for (const [t, v] of list)
     map.set(Math.floor(t / 1000), v)
   return map
-})
+}
+
+const videoBySecond = computed(() => toSecondsMap(points.value))
+const audioBySecond = computed(() => toSecondsMap(audioPoints.value))
 
 const statusLabel = computed(() => {
   switch (monitorStatus.value) {
@@ -60,13 +69,27 @@ const statusDotClass = computed(() => {
   }
 })
 
-function heatColor(score: number, limit: number) {
+const audioLabelTitle = computed(() => {
+  switch (audioStatus.value) {
+    case 'none': return 'No audio track in the source'
+    case 'inactive': return 'Audio monitor is not active'
+    case 'error': return 'Audio monitor offline'
+    case 'connecting': return 'Connecting to audio…'
+    default: return 'Sound level'
+  }
+})
+
+function heatColor(score: number, limit: number, baseHue: number) {
   if (score >= limit)
     return 'hsl(0, 85%, 56%)'
   const t = limit > 0 ? Math.min(1, score / limit) : 0
-  const hue = 190 - 140 * t
+  const hue = baseHue - (baseHue - 50) * t
   const light = 30 + 24 * t
   return `hsl(${hue.toFixed(1)}, 78%, ${light.toFixed(1)}%)`
+}
+
+function scoreToDb(score: number) {
+  return Math.round((score / 100) * 60 - 60)
 }
 
 function nowSeconds() {
@@ -95,22 +118,33 @@ function draw() {
   const totalSec = windowSeconds.value
   const now = nowSeconds()
   const startSec = now - totalSec
-  const map = pointsBySecond.value
-  const limit = threshold.value
+  const videoMap = videoBySecond.value
+  const audioMap = audioBySecond.value
+  const videoLimit = threshold.value
+  const soundLimit = soundThreshold.value
 
-  // Missing seconds: subtle neutral background
+  // Missing seconds: subtle neutral background for both strips
   ctx.fillStyle = 'rgba(148, 163, 184, 0.10)'
   ctx.fillRect(0, 0, cssW, HEAT_HEIGHT)
+  ctx.fillRect(0, AUDIO_Y, cssW, HEAT_HEIGHT)
 
   for (let i = 0; i < totalSec; i++) {
-    const value = map.get(startSec + i)
-    if (value === undefined)
-      continue
-    ctx.fillStyle = heatColor(value, limit)
-    ctx.fillRect(i * PX_PER_SECOND, 0, PX_PER_SECOND, HEAT_HEIGHT)
+    const sec = startSec + i
+    const x = i * PX_PER_SECOND
+    const videoValue = videoMap.get(sec)
+    if (videoValue !== undefined) {
+      ctx.fillStyle = heatColor(videoValue, videoLimit, 190)
+      ctx.fillRect(x, 0, PX_PER_SECOND, HEAT_HEIGHT)
+    }
+    const audioValue = audioMap.get(sec)
+    if (audioValue !== undefined) {
+      ctx.fillStyle = heatColor(audioValue, soundLimit, 220)
+      ctx.fillRect(x, AUDIO_Y, PX_PER_SECOND, HEAT_HEIGHT)
+    }
   }
 
   // Time axis
+  const axisTop = AUDIO_Y + HEAT_HEIGHT
   const tickInterval = windowMinutes.value === 5 ? 60 : windowMinutes.value === 15 ? 180 : 600
   const firstTick = Math.ceil((startSec + 1) / tickInterval) * tickInterval
   ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'
@@ -118,7 +152,7 @@ function draw() {
   for (let sec = firstTick; sec <= now; sec += tickInterval) {
     const x = (sec - startSec) * PX_PER_SECOND
     ctx.fillStyle = 'rgba(148, 163, 184, 0.3)'
-    ctx.fillRect(x, HEAT_HEIGHT, 1, 4)
+    ctx.fillRect(x, axisTop, 1, 4)
     const d = new Date(sec * 1000)
     const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
     const w = ctx.measureText(label).width
@@ -126,12 +160,12 @@ function draw() {
     if (tx + w > cssW)
       tx = Math.max(2, x - w - 4)
     ctx.fillStyle = 'rgba(156, 163, 175, 0.9)'
-    ctx.fillText(label, tx, HEAT_HEIGHT + 7)
+    ctx.fillText(label, tx, axisTop + 7)
   }
 
   // "Now" marker
   ctx.fillStyle = 'rgba(20, 184, 166, 0.9)'
-  ctx.fillRect(cssW - 1, 0, 1, HEAT_HEIGHT)
+  ctx.fillRect(cssW - 1, 0, 1, axisTop)
 }
 
 function scrollToEnd() {
@@ -179,20 +213,31 @@ function onCanvasMove(event: MouseEvent) {
   const index = Math.floor(x / PX_PER_SECOND)
   const now = nowSeconds()
   const sec = now - windowSeconds.value + index
-  const value = pointsBySecond.value.get(sec)
   const d = new Date(sec * 1000)
   const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
-  let text = 'no data'
-  if (value !== undefined)
-    text = `${value.toFixed(1)}% · ${value >= threshold.value ? 'motion' : 'below threshold'}`
+
+  const videoValue = videoBySecond.value.get(sec)
+  let videoText = 'no data'
+  if (videoValue !== undefined)
+    videoText = `${videoValue.toFixed(1)}% · ${videoValue >= threshold.value ? 'motion' : 'below threshold'}`
+
+  const audioValue = audioBySecond.value.get(sec)
+  let audioText = 'no data'
+  if (audioStatus.value === 'none') {
+    audioText = 'no audio'
+  }
+  else if (audioValue !== undefined) {
+    audioText = `${audioValue.toFixed(1)}% (${scoreToDb(audioValue)} dB) · ${audioValue >= soundThreshold.value ? 'sound' : 'below threshold'}`
+  }
 
   const wr = wrapper.getBoundingClientRect()
   hover.value = {
     visible: true,
-    x: Math.max(80, Math.min(wr.width - 80, event.clientX - wr.left)),
+    x: Math.max(100, Math.min(wr.width - 100, event.clientX - wr.left)),
     y: event.clientY - wr.top,
     time,
-    text,
+    videoText,
+    audioText,
   }
 }
 
@@ -201,7 +246,9 @@ async function fetchActivity() {
   const my = ++requestId
   if (!source) {
     points.value = []
+    audioPoints.value = []
     monitorStatus.value = 'inactive'
+    audioStatus.value = 'inactive'
     monitorError.value = ''
     draw()
     return
@@ -220,7 +267,9 @@ async function fetchActivity() {
     if (typeof data?.now === 'number')
       serverOffset.value = data.now - Date.now()
     points.value = Array.isArray(data?.points) ? data.points : []
+    audioPoints.value = Array.isArray(data?.audio) ? data.audio : []
     monitorStatus.value = data?.status || 'inactive'
+    audioStatus.value = data?.audioStatus || 'inactive'
     monitorError.value = data?.error || ''
   }
   catch (e) {
@@ -238,10 +287,11 @@ watch(() => props.source, () => {
   followLive.value = true
   hover.value.visible = false
   points.value = []
+  audioPoints.value = []
   fetchActivity()
 })
 
-watch([windowMinutes, threshold], async () => {
+watch([windowMinutes, threshold, soundThreshold], async () => {
   await nextTick()
   hover.value.visible = false
   draw()
@@ -281,7 +331,7 @@ onBeforeUnmount(() => {
   <div ref="wrapperEl" class="relative mt-3 border border-gray-200 rounded p-3 text-xs dark:border-gray-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-sm font-medium">Frame activity</span>
+        <span class="text-sm font-medium">Activity timeline</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :title="monitorError || statusLabel"
@@ -318,28 +368,43 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div
-      ref="scrollEl"
-      class="mt-2 cursor-grab overflow-x-auto overflow-y-hidden"
-      @scroll="onScroll"
-      @wheel.prevent="onWheel"
-    >
-      <canvas
-        ref="canvasEl"
-        class="block touch-pan-x select-none"
-        :style="{ width: `${canvasWidth}px`, height: `${CANVAS_HEIGHT}px` }"
-        @mousemove="onCanvasMove"
-        @mouseleave="hover.visible = false"
-      />
+    <div class="mt-2 flex gap-2">
+      <div class="w-10 shrink-0 select-none text-[10px] text-gray-500 tracking-wide uppercase dark:text-gray-400">
+        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
+          Video
+        </div>
+        <div :style="{ height: `${ROW_GAP}px` }" />
+        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
+          Sound
+        </div>
+        <div :style="{ height: `${AXIS_HEIGHT}px` }" />
+      </div>
+
+      <div
+        ref="scrollEl"
+        class="min-w-0 flex-1 cursor-grab overflow-x-auto overflow-y-hidden"
+        @scroll="onScroll"
+        @wheel.prevent="onWheel"
+      >
+        <canvas
+          ref="canvasEl"
+          class="block touch-pan-x select-none"
+          :style="{ width: `${canvasWidth}px`, height: `${CANVAS_HEIGHT}px` }"
+          @mousemove="onCanvasMove"
+          @mouseleave="hover.visible = false"
+        />
+      </div>
     </div>
 
     <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-      <span>Last {{ windowMinutes }} min · scroll or use mouse wheel · motion ≥ {{ threshold }}%</span>
+      <span>
+        Last {{ windowMinutes }} min · scroll or use mouse wheel · video ≥ {{ threshold }}% · sound ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'none'"> · no audio</template>
+      </span>
       <span class="inline-flex items-center gap-1">
         low
         <span
           class="inline-block h-2 w-14 rounded-sm"
-          style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
+          style="background: linear-gradient(90deg, hsl(220, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
         />
         high
       </span>
@@ -354,7 +419,10 @@ onBeforeUnmount(() => {
         {{ hover.time }}
       </div>
       <div class="whitespace-nowrap">
-        {{ hover.text }}
+        Video: {{ hover.videoText }}
+      </div>
+      <div class="whitespace-nowrap">
+        Sound: {{ hover.audioText }}
       </div>
     </div>
   </div>
