@@ -60,12 +60,15 @@ const eventsError = ref('')
 const selectedEvent = ref<ClipEvent | null>(null)
 const thumbFailed = ref<Record<number, boolean>>({})
 const calendarSectionEl = ref<HTMLElement | null>(null)
+const calendarWrapEl = ref<HTMLElement | null>(null)
 const yearDropdownEl = ref<HTMLElement | null>(null)
+const calendarAvailableWidth = ref(0)
 
 let calendarRequest = 0
 let eventsRequest = 0
 let calendarTimer: ReturnType<typeof setInterval> | null = null
 let eventsTimer: ReturnType<typeof setInterval> | null = null
+let calendarResizeObserver: ResizeObserver | null = null
 
 function pad2(value: number) {
   return String(value).padStart(2, '0')
@@ -157,6 +160,16 @@ const calendarWeeks = computed(() => {
   return weeks
 })
 
+const calendarCellSize = computed(() => {
+  const count = calendarWeeks.value.length
+  const available = calendarAvailableWidth.value
+  if (!count || available <= 0)
+    return CAL_CELL
+  const gapTotal = (count - 1) * CAL_GAP
+  const size = (available - CAL_WEEKDAY_WIDTH - gapTotal) / count
+  return Math.max(4, Math.floor(size * 100) / 100)
+})
+
 const calendarMonthLabels = computed(() => {
   const weeks = calendarWeeks.value
   const labels: Array<{ label: string, left: number, monthIndex: number }> = []
@@ -166,14 +179,20 @@ const calendarMonthLabels = computed(() => {
       continue
     labels.push({
       label: MONTH_LABELS[month],
-      left: CAL_WEEKDAY_WIDTH + column * (CAL_CELL + CAL_GAP),
+      left: CAL_WEEKDAY_WIDTH + column * (calendarCellSize.value + CAL_GAP),
       monthIndex: month,
     })
   }
   return labels
 })
 
-const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + calendarWeeks.value.length * (CAL_CELL + CAL_GAP) - CAL_GAP)
+const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
+
+function updateCalendarWidth() {
+  const el = calendarWrapEl.value
+  if (el && el.clientWidth > 0)
+    calendarAvailableWidth.value = el.clientWidth
+}
 
 const eventRangeText = computed(() => {
   const event = selectedEvent.value
@@ -375,7 +394,6 @@ watch([sourceKey, selectedYear], () => {
 watch([sourceKey, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
-  events.value = []
   fetchEvents()
 })
 
@@ -385,6 +403,13 @@ onMounted(() => {
   fetchEvents()
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
+  nextTick(() => {
+    updateCalendarWidth()
+    if (typeof ResizeObserver !== 'undefined' && calendarWrapEl.value) {
+      calendarResizeObserver = new ResizeObserver(() => updateCalendarWidth())
+      calendarResizeObserver.observe(calendarWrapEl.value)
+    }
+  })
   calendarTimer = setInterval(fetchCalendar, CALENDAR_POLL_MS)
   eventsTimer = setInterval(fetchEvents, EVENTS_POLL_MS)
 })
@@ -392,6 +417,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   calendarRequest++
   eventsRequest++
+  calendarResizeObserver?.disconnect()
+  calendarResizeObserver = null
   if (calendarTimer)
     clearInterval(calendarTimer)
   if (eventsTimer)
@@ -456,7 +483,7 @@ onBeforeUnmount(() => {
         Failed to load calendar: {{ calendarError }}
       </p>
 
-      <div class="mt-3 overflow-x-auto pb-1">
+      <div ref="calendarWrapEl" class="mt-3 overflow-x-auto pb-1">
         <div class="relative" :style="{ width: `${calendarGridWidth}px`, paddingTop: '15px' }">
           <span
             v-for="month in calendarMonthLabels"
@@ -472,7 +499,7 @@ onBeforeUnmount(() => {
                 v-for="(label, index) in WEEKDAY_LABELS"
                 :key="index"
                 class="text-[9px] text-gray-500 leading-none dark:text-gray-400"
-                :style="{ height: `${CAL_CELL}px` }"
+                :style="{ height: `${calendarCellSize}px` }"
               >
                 {{ label }}
               </div>
@@ -491,7 +518,7 @@ onBeforeUnmount(() => {
                     type="button"
                     class="cal-cell"
                     :class="calendarCellClasses(cell)"
-                    :style="calendarCellStyle(cell)"
+                    :style="[calendarCellStyle(cell), { width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
                     :aria-label="calendarCellTitle(cell)"
                     :aria-pressed="cell.key === selectedDateKey"
                     :data-date="cell.key"
@@ -504,7 +531,7 @@ onBeforeUnmount(() => {
                   <span
                     v-else
                     class="block"
-                    :style="{ width: `${CAL_CELL}px`, height: `${CAL_CELL}px` }"
+                    :style="{ width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }"
                   />
                 </template>
               </div>
@@ -617,8 +644,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .cal-cell {
-  width: 8px;
-  height: 8px;
   padding: 0;
   border: 0;
   border-radius: 2px;

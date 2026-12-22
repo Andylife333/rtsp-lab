@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.10.1'
+export const APP_VERSION = '1.10.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.10.2',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Activity timeline: the live clock is now inside the same teal date badge (DD.MM.YYYY HH:MM:SS).',
+          'Calendar now stretches to the full width of the panel instead of leaving empty space on the right (day cells resize with the container).',
+          'Selecting a day in the calendar only updates the events block below: the previous events are kept until the new day loads, so the page does not collapse/jump.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.10.1',
     date: '2026-12-23',

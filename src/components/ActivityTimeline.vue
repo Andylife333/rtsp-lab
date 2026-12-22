@@ -718,8 +718,7 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-sm font-medium">Activity timeline</span>
-        <span class="rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium dark:text-teal-300">{{ timelineDateLabel }}</span>
-        <span class="text-gray-600 font-mono dark:text-gray-300" aria-label="Current time">{{ currentTimeLabel }}</span>
+        <span class="rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium font-mono dark:text-teal-300" aria-label="Date and current time">{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :title="monitorError || statusLabel"
