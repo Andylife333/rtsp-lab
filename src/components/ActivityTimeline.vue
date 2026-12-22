@@ -7,10 +7,13 @@ const props = defineProps<{
   source: string
 }>()
 
-const PX_PER_MINUTE = 2
+const DEFAULT_PX_PER_MINUTE = 2
+const MIN_PX_PER_MINUTE = 0.5
+const MAX_PX_PER_MINUTE = 8
+const MAX_CANVAS_BACKING_WIDTH = 16384
+const TICK_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720]
 const MINUTES_PER_DAY = 24 * 60
 const DAY_MS = 24 * 60 * 60 * 1000
-const CANVAS_WIDTH = MINUTES_PER_DAY * PX_PER_MINUTE
 const HEAT_HEIGHT = 48
 const ROW_GAP = 6
 const AUDIO_Y = HEAT_HEIGHT + ROW_GAP
@@ -29,6 +32,8 @@ const monitorError = ref('')
 const serverOffset = ref(0)
 const followLive = ref(true)
 const dayStart = ref(startOfDay())
+const pxPerMinute = ref(DEFAULT_PX_PER_MINUTE)
+const canvasWidth = computed(() => MINUTES_PER_DAY * pxPerMinute.value)
 
 const scrollEl = ref<HTMLElement | null>(null)
 const scrollTrackEl = ref<HTMLElement | null>(null)
@@ -48,6 +53,7 @@ let requestId = 0
 let scrollbarDrag: { startX: number, startLeft: number } | null = null
 let contentDrag: { startX: number, startLeft: number, moved: boolean } | null = null
 let overviewDrag = false
+let zoomFrame: number | null = null
 
 const threshold = computed(() => store.data.sensitivity)
 const soundThreshold = computed(() => store.data.soundThreshold)
@@ -193,9 +199,10 @@ function draw() {
   const canvas = canvasEl.value
   if (!canvas)
     return
-  const dpr = window.devicePixelRatio || 1
-  const cssW = CANVAS_WIDTH
+  const cssW = canvasWidth.value
   const cssH = CANVAS_HEIGHT
+  const columnW = pxPerMinute.value
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_CANVAS_BACKING_WIDTH / cssW)
   const pixelW = Math.round(cssW * dpr)
   const pixelH = Math.round(cssH * dpr)
   if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -218,28 +225,30 @@ function draw() {
   ctx.fillRect(0, AUDIO_Y, cssW, HEAT_HEIGHT)
 
   for (let i = 0; i < MINUTES_PER_DAY; i++) {
-    const x = i * PX_PER_MINUTE
+    const x = i * columnW
     const videoValue = videoMap.get(i)
     if (videoValue !== undefined) {
       ctx.fillStyle = heatColor(videoValue, videoLimit, 190)
-      ctx.fillRect(x, 0, PX_PER_MINUTE, HEAT_HEIGHT)
+      ctx.fillRect(x, 0, columnW, HEAT_HEIGHT)
     }
     const audioValue = audioMap.get(i)
     if (audioValue !== undefined) {
       ctx.fillStyle = heatColor(audioValue, soundLimit, 220)
-      ctx.fillRect(x, AUDIO_Y, PX_PER_MINUTE, HEAT_HEIGHT)
+      ctx.fillRect(x, AUDIO_Y, columnW, HEAT_HEIGHT)
     }
   }
 
-  // Time axis: hourly ticks for the whole day
+  // Time axis: adaptive ticks depending on zoom (labels stay ~70px+ apart)
   const axisTop = AUDIO_Y + HEAT_HEIGHT
+  const tickMinutes = TICK_MINUTES.find(minutes => minutes * columnW >= 70) ?? 720
   ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'
   ctx.textBaseline = 'top'
-  for (let h = 0; h < 24; h++) {
-    const x = h * 60 * PX_PER_MINUTE
+  for (let minute = 0; minute < MINUTES_PER_DAY; minute += tickMinutes) {
+    const x = minute * columnW
     ctx.fillStyle = 'rgba(148, 163, 184, 0.3)'
     ctx.fillRect(x, axisTop, 1, 4)
-    const label = `${pad2(h)}:00`
+    const d = new Date(dayStart.value + minute * 60000)
+    const label = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
     const w = ctx.measureText(label).width
     let tx = x + 4
     if (tx + w > cssW)
@@ -301,9 +310,45 @@ function onScroll() {
   updateScrollMetrics()
 }
 
+function applyZoom(next: number, clientX: number) {
+  const el = scrollEl.value
+  if (!el)
+    return
+  const rect = el.getBoundingClientRect()
+  const localX = Math.max(0, Math.min(el.clientWidth, clientX - rect.left))
+  const minuteAtCursor = (el.scrollLeft + localX) / pxPerMinute.value
+  followLive.value = false
+  pxPerMinute.value = next
+  // Update the canvas CSS width synchronously so scrollWidth/scrollLeft are correct right away
+  const canvas = canvasEl.value
+  if (canvas)
+    canvas.style.width = `${MINUTES_PER_DAY * next}px`
+  const target = minuteAtCursor * next - localX
+  const max = el.scrollWidth - el.clientWidth
+  el.scrollLeft = Math.max(0, Math.min(max, target))
+  updateScrollMetrics()
+  if (zoomFrame === null) {
+    zoomFrame = requestAnimationFrame(() => {
+      zoomFrame = null
+      draw()
+      updateScrollMetrics()
+    })
+  }
+}
+
 function onWheel(event: WheelEvent) {
   const el = scrollEl.value
-  if (!el || el.scrollWidth <= el.clientWidth)
+  if (!el)
+    return
+  if (event.ctrlKey || event.metaKey) {
+    if (!event.deltaY)
+      return
+    const next = Math.min(MAX_PX_PER_MINUTE, Math.max(MIN_PX_PER_MINUTE, pxPerMinute.value * Math.exp(-event.deltaY * 0.0015)))
+    if (Math.abs(next - pxPerMinute.value) > 0.0001)
+      applyZoom(next, event.clientX)
+    return
+  }
+  if (el.scrollWidth <= el.clientWidth)
     return
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
   if (!delta)
@@ -469,8 +514,8 @@ function onCanvasMove(event: MouseEvent) {
   if (!canvas || !wrapper)
     return
   const rect = canvas.getBoundingClientRect()
-  const x = Math.max(0, Math.min(CANVAS_WIDTH - 1, event.clientX - rect.left))
-  const index = Math.floor(x / PX_PER_MINUTE)
+  const x = Math.max(0, Math.min(canvasWidth.value - 1, event.clientX - rect.left))
+  const index = Math.min(MINUTES_PER_DAY - 1, Math.floor(x / pxPerMinute.value))
   const ts = dayStart.value + index * 60000
   const d = new Date(ts)
   const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
@@ -595,6 +640,10 @@ onBeforeUnmount(() => {
   requestId++
   stopScrollbarDrag()
   stopOverviewDrag()
+  if (zoomFrame !== null) {
+    cancelAnimationFrame(zoomFrame)
+    zoomFrame = null
+  }
   window.removeEventListener('resize', onWindowResize)
   if (pollTimer)
     clearInterval(pollTimer)
@@ -629,11 +678,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-2 flex items-center gap-2">
-      <div class="w-10 shrink-0" />
+    <div class="mt-2">
       <div
         ref="scrollTrackEl"
-        class="relative h-2.5 min-w-0 flex-1 cursor-pointer overflow-hidden rounded-full bg-gray-500/15"
+        class="relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-gray-500/15"
         @pointerdown="onTrackPointerDown"
       >
         <div
@@ -649,21 +697,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-1 flex gap-2">
-      <div class="w-10 shrink-0 select-none text-[10px] text-gray-500 tracking-wide uppercase dark:text-gray-400">
-        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
-          Video
-        </div>
-        <div :style="{ height: `${ROW_GAP}px` }" />
-        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
-          Audio
-        </div>
-        <div :style="{ height: `${AXIS_HEIGHT}px` }" />
-      </div>
-
+    <div class="relative mt-1">
       <div
         ref="scrollEl"
-        class="timeline-scroll min-w-0 flex-1 cursor-grab select-none overflow-x-auto overflow-y-hidden active:cursor-grabbing"
+        class="timeline-scroll w-full cursor-grab select-none overflow-x-auto overflow-y-hidden active:cursor-grabbing"
         @scroll="onScroll"
         @wheel.prevent="onWheel"
         @pointerdown="onContentPointerDown"
@@ -674,10 +711,22 @@ onBeforeUnmount(() => {
         <canvas
           ref="canvasEl"
           class="block touch-pan-x select-none"
-          :style="{ width: `${CANVAS_WIDTH}px`, height: `${CANVAS_HEIGHT}px` }"
+          :style="{ width: `${canvasWidth}px`, height: `${CANVAS_HEIGHT}px` }"
           @mousemove="onCanvasMove"
           @mouseleave="hover.visible = false"
         />
+      </div>
+
+      <!-- Labels overlay the strips; the heatmaps continue underneath them -->
+      <div class="pointer-events-none absolute inset-y-0 left-2 flex flex-col select-none">
+        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
+          <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Video</span>
+        </div>
+        <div :style="{ height: `${ROW_GAP}px` }" />
+        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
+          <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Audio</span>
+        </div>
+        <div :style="{ height: `${AXIS_HEIGHT}px` }" />
       </div>
     </div>
 
@@ -696,7 +745,7 @@ onBeforeUnmount(() => {
 
     <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
       <span>
-        Today · scroll or drag timeline · video ≥ {{ threshold }}% · audio ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
+        Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ {{ threshold }}% · audio ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
       </span>
       <span class="inline-flex items-center gap-1">
         low

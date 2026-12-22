@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.7.1] - 2026-12-22
+
+### Changed
+
+- Activity timeline strips and scrollbar now span the full width of the panel; the `Video` / `Audio` labels are overlaid on the left edge above the continuing heatmap strips.
+- **Ctrl + mouse wheel** over the timeline zooms the time scale (0.5–16 px/minute, default 2): the time under the cursor stays in place, the scrollbar and day-overview viewport update accordingly, and axis tick labels switch between hours, minutes and multi-hour steps depending on the zoom level.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added
@@ -212,6 +219,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.7.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.1
 [1.7.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.0
 [1.6.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.6.3

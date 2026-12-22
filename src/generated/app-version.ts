@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.7.0'
+export const APP_VERSION = '1.7.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.7.1',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Activity timeline strips and scrollbar now span the full width of the panel; the Video / Audio labels are overlaid on the left edge above the continuing heatmap strips.',
+          'Ctrl + mouse wheel over the timeline zooms the time scale (0.5–16 px/minute, default 2): the time under the cursor stays in place, the scrollbar and day-overview viewport update accordingly, and axis tick labels switch between hours, minutes and multi-hour steps depending on the zoom level.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.7.0',
     date: '2026-12-22',

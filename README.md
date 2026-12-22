@@ -27,7 +27,8 @@ The home page shows the streams from storage (as edited in Editor) as a **horizo
 Below the slider is the **activity timeline** (`src/components/ActivityTimeline.vue`) with two synchronized heatmap rows — **Video** (frame change) and **Audio** (audio level):
 
 - the timeline covers the **whole current day** (00:00–24:00 local time) with one aggregated score per minute (maximum within the minute), an hourly time axis and a "now" marker;
-- horizontal scrolling with the draggable scrollbar above the strips, mouse wheel or grab-and-drag on the timeline itself; hover tooltip with time, video activity and audio level (percent and dB);
+- the strips and the scrollbar span the full width of the panel; the `Video` / `Audio` labels are overlaid on the left edge, and the heatmaps continue underneath them;
+- horizontal scrolling with the draggable scrollbar above the strips, mouse wheel or grab-and-drag on the timeline itself; **Ctrl + mouse wheel** zooms the time scale (0.5–16 px/min, default 2) while keeping the time under the cursor in place, with adaptive axis ticks; hover tooltip with time, video activity and audio level (percent and dB);
 - colors go from dark/teal (calm) through green/yellow to red; video scores at or above `sensitivity` are highlighted as motion, audio scores at or above `soundThreshold` as sound;
 - the view follows the current time automatically; if you scroll away, a **Now →** button returns to the current time;
 - below the timeline is a thin **day overview strip** spanning 100% of the width: a compressed whole-day heatmap combining video and audio activity, with a viewport window showing which part of the day is visible. Click or drag on the overview to scroll the main timeline;
