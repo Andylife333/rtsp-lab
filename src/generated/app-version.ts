@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.8.0'
+export const APP_VERSION = '1.8.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.8.1',
+    date: '2026-12-22',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Activity timeline: the low … high color legend moved to the panel header above the scrollbar (where the Now button used to be); the hint text (Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ X% · audio ≥ Y%, plus audio status) is shown on hover via the title of a ? help icon next to the legend, and the footer line was removed.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.8.0',
     date: '2026-12-22',

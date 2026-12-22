@@ -107,6 +107,15 @@ const audioLabelTitle = computed(() => {
   }
 })
 
+const hintText = computed(() => {
+  let text = `Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ ${threshold.value}% · audio ≥ ${soundThreshold.value}%`
+  if (audioStatus.value === 'disabled')
+    text += ' · audio off'
+  else if (audioStatus.value === 'none')
+    text += ' · no audio'
+  return text
+})
+
 function heatColor(score: number, limit: number, baseHue: number) {
   if (score >= limit)
     return 'hsl(0, 85%, 56%)'
@@ -659,6 +668,23 @@ onBeforeUnmount(() => {
           {{ statusLabel }}
         </span>
       </div>
+
+      <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+        <span class="inline-flex items-center gap-1">
+          low
+          <span
+            class="inline-block h-2 w-14 rounded-sm"
+            style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
+          />
+          high
+        </span>
+        <span
+          class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 rounded-full text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
+          role="img"
+          :title="hintText"
+          :aria-label="hintText"
+        >?</span>
+      </div>
     </div>
 
     <div class="mt-2">
@@ -724,20 +750,6 @@ onBeforeUnmount(() => {
         class="pointer-events-none absolute inset-y-0 border border-teal-300/80 rounded-sm bg-white/10"
         :style="{ left: `${overviewMetrics.leftPct}%`, width: `${overviewMetrics.widthPct}%` }"
       />
-    </div>
-
-    <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-      <span>
-        Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ {{ threshold }}% · audio ≥ {{ soundThreshold }}%<template v-if="audioStatus === 'disabled'"> · audio off</template><template v-else-if="audioStatus === 'none'"> · no audio</template>
-      </span>
-      <span class="inline-flex items-center gap-1">
-        low
-        <span
-          class="inline-block h-2 w-14 rounded-sm"
-          style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
-        />
-        high
-      </span>
     </div>
 
     <div

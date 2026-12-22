@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.8.1] - 2026-12-22
+
+### Changed
+
+- Activity timeline: the `low … high` color legend moved to the panel header above the scrollbar (where the Now button used to be); the hint text (`Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ X% · audio ≥ Y%`, plus audio status) is shown on hover via the `title` of a `?` help icon next to the legend, and the footer line was removed.
+
 ## [1.8.0] - 2026-12-22
 
 ### Added
@@ -232,6 +238,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.8.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.1
 [1.8.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.8.0
 [1.7.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.2
 [1.7.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.7.1
