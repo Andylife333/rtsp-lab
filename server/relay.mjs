@@ -850,6 +850,12 @@ function handleClipActivity(monitor, score) {
   if (rec.stopRequested)
     return
   const now = Date.now()
+  // Reaching the start threshold again (or rising above the release threshold) restarts
+  // the hold countdown, so the clip keeps recording until the next sustained drop.
+  if (score >= clipSettings.clipThreshold) {
+    rec.holdStart = null
+    return
+  }
   if (score < clipSettings.clipReleaseThreshold) {
     if (!rec.holdStart)
       rec.holdStart = now

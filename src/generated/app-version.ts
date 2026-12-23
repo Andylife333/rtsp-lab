@@ -12,9 +12,28 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.10.3'
+export const APP_VERSION = '1.11.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.11.0',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Options page draft + Save: sliders and per-setting reset buttons now change a local draft only; a Save button at the bottom applies all settings at once (disabled while there are no unsaved changes, with an "Unsaved changes" hint). Nothing is written to storage or sent to the server while dragging sliders.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Clip recording hysteresis: if activity reaches the start threshold again during the clipHoldSec countdown, the hold timer is reset and the clip keeps recording until the next sustained drop.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.10.3',
     date: '2026-12-23',

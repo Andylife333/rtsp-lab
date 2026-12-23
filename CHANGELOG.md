@@ -4,6 +4,16 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.11.0] - 2026-12-23
+
+### Added
+
+- **Options page draft + Save**: sliders and per-setting reset buttons now change a local draft only; a **Save** button at the bottom applies all settings at once (disabled while there are no unsaved changes, with an "Unsaved changes" hint). Nothing is written to storage or sent to the server while dragging sliders.
+
+### Changed
+
+- Clip recording hysteresis: if activity reaches the start threshold again during the `clipHoldSec` countdown, the hold timer is reset and the clip keeps recording until the next sustained drop.
+
 ## [1.10.3] - 2026-12-23
 
 ### Fixed
@@ -301,6 +311,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.11.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.0
 [1.10.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.3
 [1.10.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.2
 [1.10.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.1

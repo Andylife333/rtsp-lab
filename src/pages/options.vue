@@ -26,80 +26,173 @@ useHead({
 
 const store = useStorageStore()
 
+const draft = reactive({
+  sensitivity: DEFAULT_SENSITIVITY,
+  soundThreshold: DEFAULT_SOUND_THRESHOLD,
+  clipThreshold: DEFAULT_CLIP_THRESHOLD,
+  clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
+  clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
+  clipMinSec: DEFAULT_CLIP_MIN_SEC,
+  clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
+  clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
+})
+
+function readDraft() {
+  draft.sensitivity = store.data.sensitivity
+  draft.soundThreshold = store.data.soundThreshold
+  draft.clipThreshold = store.data.clipThreshold
+  draft.clipReleaseThreshold = store.data.clipReleaseThreshold
+  draft.clipHoldSec = store.data.clipHoldSec
+  draft.clipMinSec = store.data.clipMinSec
+  draft.clipRetentionDays = store.data.clipRetentionDays
+  draft.clipStorageLimitGb = store.data.clipStorageLimitGb
+}
+
+const hasChanges = computed(() =>
+  draft.sensitivity !== store.data.sensitivity
+  || draft.soundThreshold !== store.data.soundThreshold
+  || draft.clipThreshold !== store.data.clipThreshold
+  || draft.clipReleaseThreshold !== store.data.clipReleaseThreshold
+  || draft.clipHoldSec !== store.data.clipHoldSec
+  || draft.clipMinSec !== store.data.clipMinSec
+  || draft.clipRetentionDays !== store.data.clipRetentionDays
+  || draft.clipStorageLimitGb !== store.data.clipStorageLimitGb,
+)
+
+function clampDraft(value: number | string, min: number, max: number) {
+  const n = Number(value)
+  if (!Number.isFinite(n))
+    return min
+  return Math.min(max, Math.max(min, Math.round(n)))
+}
+
 const sensitivity = computed({
-  get: () => store.data.sensitivity,
-  set: (value: number | string) => store.setSensitivity(Number(value)),
+  get: () => draft.sensitivity,
+  set: (value: number | string) => {
+    draft.sensitivity = clampDraft(value, MIN_SENSITIVITY, MAX_SENSITIVITY)
+  },
 })
 
 const soundThreshold = computed({
-  get: () => store.data.soundThreshold,
-  set: (value: number | string) => store.setSoundThreshold(Number(value)),
+  get: () => draft.soundThreshold,
+  set: (value: number | string) => {
+    draft.soundThreshold = clampDraft(value, MIN_SENSITIVITY, MAX_SENSITIVITY)
+  },
 })
 
 const clipThreshold = computed({
-  get: () => store.data.clipThreshold,
-  set: (value: number | string) => store.setClipThreshold(Number(value)),
+  get: () => draft.clipThreshold,
+  set: (value: number | string) => {
+    draft.clipThreshold = clampDraft(value, MIN_SENSITIVITY, MAX_SENSITIVITY)
+    if (draft.clipReleaseThreshold > draft.clipThreshold)
+      draft.clipReleaseThreshold = draft.clipThreshold
+  },
 })
 
 const clipReleaseThreshold = computed({
-  get: () => store.data.clipReleaseThreshold,
-  set: (value: number | string) => store.setClipReleaseThreshold(Number(value)),
+  get: () => draft.clipReleaseThreshold,
+  set: (value: number | string) => {
+    draft.clipReleaseThreshold = Math.min(draft.clipThreshold, clampDraft(value, 0, 100))
+  },
 })
 
 const clipHoldSec = computed({
-  get: () => store.data.clipHoldSec,
-  set: (value: number | string) => store.setClipHoldSec(Number(value)),
+  get: () => draft.clipHoldSec,
+  set: (value: number | string) => {
+    draft.clipHoldSec = clampDraft(value, 0, MAX_CLIP_HOLD_SEC)
+  },
 })
 
 const clipMinSec = computed({
-  get: () => store.data.clipMinSec,
-  set: (value: number | string) => store.setClipMinSec(Number(value)),
+  get: () => draft.clipMinSec,
+  set: (value: number | string) => {
+    draft.clipMinSec = clampDraft(value, 0, MAX_CLIP_MIN_SEC)
+  },
 })
 
 const clipRetentionDays = computed({
-  get: () => store.data.clipRetentionDays,
-  set: (value: number | string) => store.setClipRetentionDays(Number(value)),
+  get: () => draft.clipRetentionDays,
+  set: (value: number | string) => {
+    draft.clipRetentionDays = clampDraft(value, 1, MAX_CLIP_RETENTION_DAYS)
+  },
 })
 
 const clipStorageLimitGb = computed({
-  get: () => store.data.clipStorageLimitGb,
-  set: (value: number | string) => store.setClipStorageLimitGb(Number(value)),
+  get: () => draft.clipStorageLimitGb,
+  set: (value: number | string) => {
+    draft.clipStorageLimitGb = clampDraft(value, 1, MAX_CLIP_STORAGE_LIMIT_GB)
+  },
 })
 
 function resetSensitivity() {
-  store.setSensitivity(DEFAULT_SENSITIVITY)
+  draft.sensitivity = DEFAULT_SENSITIVITY
 }
 
 function resetSoundThreshold() {
-  store.setSoundThreshold(DEFAULT_SOUND_THRESHOLD)
+  draft.soundThreshold = DEFAULT_SOUND_THRESHOLD
 }
 
 function resetClipThreshold() {
-  store.setClipThreshold(DEFAULT_CLIP_THRESHOLD)
+  draft.clipThreshold = DEFAULT_CLIP_THRESHOLD
+  if (draft.clipReleaseThreshold > draft.clipThreshold)
+    draft.clipReleaseThreshold = draft.clipThreshold
 }
 
 function resetClipReleaseThreshold() {
-  store.setClipReleaseThreshold(DEFAULT_CLIP_RELEASE_THRESHOLD)
+  draft.clipReleaseThreshold = Math.min(DEFAULT_CLIP_RELEASE_THRESHOLD, draft.clipThreshold)
 }
 
 function resetClipHoldSec() {
-  store.setClipHoldSec(DEFAULT_CLIP_HOLD_SEC)
+  draft.clipHoldSec = DEFAULT_CLIP_HOLD_SEC
 }
 
 function resetClipMinSec() {
-  store.setClipMinSec(DEFAULT_CLIP_MIN_SEC)
+  draft.clipMinSec = DEFAULT_CLIP_MIN_SEC
 }
 
 function resetClipRetentionDays() {
-  store.setClipRetentionDays(DEFAULT_CLIP_RETENTION_DAYS)
+  draft.clipRetentionDays = DEFAULT_CLIP_RETENTION_DAYS
 }
 
 function resetClipStorageLimitGb() {
-  store.setClipStorageLimitGb(DEFAULT_CLIP_STORAGE_LIMIT_GB)
+  draft.clipStorageLimitGb = DEFAULT_CLIP_STORAGE_LIMIT_GB
 }
+
+function saveOptions() {
+  store.setData({
+    streams: store.data.streams,
+    sensitivity: draft.sensitivity,
+    soundThreshold: draft.soundThreshold,
+    clipThreshold: draft.clipThreshold,
+    clipReleaseThreshold: draft.clipReleaseThreshold,
+    clipHoldSec: draft.clipHoldSec,
+    clipMinSec: draft.clipMinSec,
+    clipRetentionDays: draft.clipRetentionDays,
+    clipStorageLimitGb: draft.clipStorageLimitGb,
+  })
+  readDraft()
+}
+
+watch(
+  () => [
+    store.data.sensitivity,
+    store.data.soundThreshold,
+    store.data.clipThreshold,
+    store.data.clipReleaseThreshold,
+    store.data.clipHoldSec,
+    store.data.clipMinSec,
+    store.data.clipRetentionDays,
+    store.data.clipStorageLimitGb,
+  ],
+  () => {
+    if (!hasChanges.value)
+      readDraft()
+  },
+)
 
 onMounted(() => {
   store.hydrate()
+  readDraft()
 })
 </script>
 
@@ -418,6 +511,18 @@ onMounted(() => {
         Reset to default ({{ DEFAULT_CLIP_STORAGE_LIMIT_GB }} GB)
       </button>
     </section>
+
+    <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+      <span v-if="hasChanges" class="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
+      <button
+        type="button"
+        class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium disabled:cursor-default hover:bg-teal-700 disabled:opacity-40"
+        :disabled="!hasChanges"
+        @click="saveOptions"
+      >
+        Save
+      </button>
+    </div>
   </div>
 </template>
 
