@@ -186,6 +186,8 @@ function saveOptions() {
     clipPreRollSec: draft.clipPreRollSec,
     clipRetentionDays: draft.clipRetentionDays,
     clipStorageLimitGb: draft.clipStorageLimitGb,
+    webdav: store.data.webdav,
+    email: store.data.email,
   })
   readDraft()
 }

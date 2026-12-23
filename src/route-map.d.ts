@@ -52,6 +52,20 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    'Alerts': RouteRecordInfo<
+      'Alerts',
+      '/alerts',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    'Clouds': RouteRecordInfo<
+      'Clouds',
+      '/clouds',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     'Config': RouteRecordInfo<
       'Config',
       '/config',
@@ -119,6 +133,22 @@ declare module 'vue-router/auto-routes' {
     'src/pages/about.vue': {
       routes:
         | 'About'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/alerts.vue': {
+      routes:
+        | 'Alerts'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/clouds.vue': {
+      routes:
+        | 'Clouds'
       views:
         | never
       pathParamNames:

@@ -2,9 +2,9 @@
 
 A starter built on [Vitesse](https://github.com/antfu-collective/vitesse) (Vue 3 + Vite + TypeScript) for viewing RTSP streams in the browser.
 
-At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Streams | Options | Config | Stats | About**.
+At the top center of every page is the header (layout `src/layouts/default.vue`): the **Rtsp-lab** title (a link to the home page `/`, which serves as the Main menu item) with the current version in a `<sup>` tag (the version comes from `package.json`; clicking it opens the versions page), followed by the menu **Streams | Options | Clouds | Alerts | Config | Stats | About**.
 
-Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Streams` — `/streams` (stream editor and RTSP preview), `Options` — `/options` (motion, sound and clip recording/storage settings), `Config` — `/config` (JSON storage), `Stats` — `/stats` (local storage statistics), `About` — `/about` (a short overview of the app), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
+Routes: `Main` — `/` (stream slider + video and sound activity timeline), `Streams` — `/streams` (stream editor and RTSP preview), `Options` — `/options` (motion, sound and clip recording/storage settings), `Clouds` — `/clouds` (WebDAV connection settings), `Alerts` — `/alerts` (Email notification settings), `Config` — `/config` (JSON storage), `Stats` — `/stats` (local storage statistics), `About` — `/about` (a short overview of the app), `Versions` — `/versions` (release history from `CHANGELOG.md`, not in the menu — opened by clicking the version in the header).
 
 ## Versions (`/versions`, `/about`)
 
@@ -120,11 +120,28 @@ A textarea with the storage as JSON — **read-only** (you can select and copy, 
   "clipMinSec": 3,
   "clipPreRollSec": 5,
   "clipRetentionDays": 30,
-  "clipStorageLimitGb": 30
+  "clipStorageLimitGb": 30,
+  "webdav": {
+    "enabled": false,
+    "url": "",
+    "username": "",
+    "password": "",
+    "remotePath": ""
+  },
+  "email": {
+    "enabled": false,
+    "smtpHost": "",
+    "smtpPort": 587,
+    "secure": false,
+    "username": "",
+    "password": "",
+    "from": "",
+    "to": ""
+  }
 }
 ```
 
-The same JSON is stored in two places: the **server config** (SQLite table `config`, exposed via `GET/PUT /api/config`) is the source of truth, and the browser keeps a copy in `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) as a cache. `src/composables/useConfigSync.ts` (called from the default layout) loads the server config on page start — a fresh browser gets the saved streams from the server — and pushes any local change from Streams or Options back to the server with a short debounce. If the server has no config yet (first start after upgrade), the local browser config is uploaded to the server. If the saved data has no `streams`, `sensitivity`, `soundThreshold` or clip fields, they default to `[]`, `10`, `30`, `clipThreshold: 60`, `clipReleaseThreshold: 40`, `clipHoldSec: 5`, `clipMinSec: 3`, `clipPreRollSec: 5`, `clipRetentionDays: 30`, `clipStorageLimitGb: 30`; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `title`, it becomes an empty string (max 150 characters, trimmed); if it has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
+The same JSON is stored in two places: the **server config** (SQLite table `config`, exposed via `GET/PUT /api/config`) is the source of truth, and the browser keeps a copy in `localStorage` under the `rtsp-lab:storage` key (`src/stores/storage.ts`) as a cache. `src/composables/useConfigSync.ts` (called from the default layout) loads the server config on page start — a fresh browser gets the saved streams from the server — and pushes any local change from Streams or Options back to the server with a short debounce. If the server has no config yet (first start after upgrade), the local browser config is uploaded to the server. If the saved data has no `streams`, `sensitivity`, `soundThreshold` or clip fields, they default to `[]`, `10`, `30`, `clipThreshold: 60`, `clipReleaseThreshold: 40`, `clipHoldSec: 5`, `clipMinSec: 3`, `clipPreRollSec: 5`, `clipRetentionDays: 30`, `clipStorageLimitGb: 30`, empty `webdav` (`enabled: false`, `url`, `username`, `password`, `remotePath`) and `email` (`enabled: false`, `smtpHost`, `smtpPort: 587`, `secure: false`, `username`, `password`, `from`, `to`) objects; old records with the former `"key": "none"` field are migrated to the default sensitivity; if a stream has no `title`, it becomes an empty string (max 150 characters, trimmed); if it has no `quality`, it becomes an empty string; if it has no `audio`, `"on"`; if it has no `crop`, `null` (so old records keep working); an invalid `crop` is reset to `null`, and coordinates are clamped to the frame bounds.
 
 ## Options (`src/pages/options.vue`)
 
@@ -150,6 +167,14 @@ The Stats page (`/stats`, in the header menu) polls `GET /api/stats` and shows l
 - **Disk (host filesystem)** — free, used and total space of the filesystem where the data volume lives (the whole host disk/partition including OS, Docker images/containers and other data, not only rtsp-lab), with a usage bar;
 - **Database data** — size of the SQLite database files (`activity.db` plus `-wal`/`-shm`) and row counts for `activity`, `sources` and `clips`;
 - **Clips** — number of clip files, how many are recording now, total clip size, oldest/newest clip, usage against the storage limit and the retention period.
+
+## Clouds (`src/pages/clouds.vue`)
+
+One **WebDAV** block with WebDAV connection settings: `enabled`, URL, remote path, username and password. The form edits a local draft and is applied by the **Save** button at the bottom (same draft/Save behavior as Options); the values are stored in the config JSON under `webdav` (`webdav.enabled`, `webdav.url`, `webdav.username`, `webdav.password`, `webdav.remotePath`) and synced with the server config. Currently these are connection settings only (upload logic comes later).
+
+## Alerts (`src/pages/alerts.vue`)
+
+One **Email** block with SMTP notification settings: `enabled`, SMTP host, SMTP port (default 587), `secure` (TLS/SSL SMTPS, usually port 465), username, password, From and To addresses. Draft changes are applied by the **Save** button and stored in the config JSON under `email` (`email.enabled`, `email.smtpHost`, `email.smtpPort`, `email.secure`, `email.username`, `email.password`, `email.from`, `email.to`), synced with the server config. Currently settings only (sending comes later).
 
 ## Activity, sound and background monitoring
 
@@ -307,6 +332,7 @@ src/
   modules/          app modules (i18n, pinia, nprogress, pwa)
   pages/            file-based routing: index.vue (Main, /), streams.vue (Streams, /streams),
                     config.vue (Config, /config), about.vue (About, /about), options.vue (Options, /options),
+                    clouds.vue (Clouds, /clouds), alerts.vue (Alerts, /alerts),
                     stats.vue (Stats, /stats), versions.vue (Versions, /versions), [...all].vue — 404
   stores/           Pinia stores, auto-imported (storage.ts — stream storage and sensitivity in localStorage)
   styles/           global styles

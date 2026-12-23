@@ -58,6 +58,7 @@ const MAX_CLIP_RETENTION_DAYS = 365
 const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 const CLIP_RETRY_COOLDOWN_MS = 10_000
 const MAX_STREAM_TITLE_LENGTH = 150
+const DEFAULT_SMTP_PORT = 587
 const CLIP_VALIDATE_MIN_ACTIVITY = 0.5
 const CLIP_VALIDATE_MIN_FRAMES = 2
 const RING_SEGMENT_SECONDS = 2
@@ -2081,6 +2082,8 @@ function normalizeAppConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     throw new RelayError(400, 'Invalid config: expected an object')
   const rawStreams = Array.isArray(raw.streams) ? raw.streams : []
+  const rawWebdav = raw.webdav && typeof raw.webdav === 'object' && !Array.isArray(raw.webdav) ? raw.webdav : {}
+  const rawEmail = raw.email && typeof raw.email === 'object' && !Array.isArray(raw.email) ? raw.email : {}
   if (rawStreams.length > 100)
     throw new RelayError(400, 'Too many streams in config')
   const streams = []
@@ -2118,7 +2121,28 @@ function normalizeAppConfig(raw) {
     clipPreRollSec: clampInt(raw.clipPreRollSec, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC),
     clipRetentionDays: clampInt(raw.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
     clipStorageLimitGb: clampInt(raw.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
+    webdav: {
+      enabled: rawWebdav.enabled === true,
+      url: normalizeConfigString(rawWebdav.url).trim(),
+      username: normalizeConfigString(rawWebdav.username).trim(),
+      password: normalizeConfigString(rawWebdav.password),
+      remotePath: normalizeConfigString(rawWebdav.remotePath).trim(),
+    },
+    email: {
+      enabled: rawEmail.enabled === true,
+      smtpHost: normalizeConfigString(rawEmail.smtpHost).trim(),
+      smtpPort: clampInt(rawEmail.smtpPort, DEFAULT_SMTP_PORT, 1, 65535),
+      secure: rawEmail.secure === true,
+      username: normalizeConfigString(rawEmail.username).trim(),
+      password: normalizeConfigString(rawEmail.password),
+      from: normalizeConfigString(rawEmail.from).trim(),
+      to: normalizeConfigString(rawEmail.to).trim(),
+    },
   }
+}
+
+function normalizeConfigString(value) {
+  return typeof value === 'string' ? value : ''
 }
 
 function applyClipSettings(config) {

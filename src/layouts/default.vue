@@ -6,6 +6,8 @@ useConfigSync()
 const links = [
   { name: 'Streams', label: 'Streams' },
   { name: 'Options', label: 'Options' },
+  { name: 'Clouds', label: 'Clouds' },
+  { name: 'Alerts', label: 'Alerts' },
   { name: 'Config', label: 'Config' },
   { name: 'Stats', label: 'Stats' },
   { name: 'About', label: 'About' },

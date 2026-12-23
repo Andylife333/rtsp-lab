@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.16.1'
+export const APP_VERSION = '1.17.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.17.0',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Clouds page (/clouds) with a WebDAV block: enabled toggle, URL, remote path, username, password; local draft + Save button; stored in the config JSON under webdav and synced to the server config.',
+          'Alerts page (/alerts) with an Email block: enabled toggle, SMTP host, SMTP port (default 587), TLS/SSL option, username, password, From and To; local draft + Save button; stored in the config JSON under email and synced to the server config.',
+          'Header menu now includes Clouds and Alerts (Streams | Options | Clouds | Alerts | Config | Stats | About).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.16.1',
     date: '2026-12-24',
