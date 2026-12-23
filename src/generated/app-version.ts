@@ -12,9 +12,25 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.15.4'
+export const APP_VERSION = '1.16.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.16.0',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Config page actions: three icon-only buttons at the bottom of /config:',
+          'Copy to clipboard — copies the pretty-printed JSON text (Clipboard API with execCommand(\'copy\') fallback for HTTP).',
+          'Show QR code — opens a modal with the JSON encoded as a QR code (qrcode-generator; reports an error if the JSON exceeds the ~2953-byte QR limit).',
+          'Import from clipboard — reads JSON from the clipboard, validates/normalizes it via parseStorage and replaces the current config (synced to server/localStorage). If clipboard reading is unavailable (non-secure HTTP context/permission), a fallback dialog opens to paste the JSON manually and press Import.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.15.4',
     date: '2026-12-24',

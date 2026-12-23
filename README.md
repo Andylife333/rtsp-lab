@@ -84,7 +84,11 @@ The shared playback logic (POST `/api/streams`, hls.js, stats polling, stop/canc
 
 ## Config (`src/pages/config.vue`)
 
-A textarea with the storage as JSON — **read-only** (you can select and copy, there is no editing or Save button). The content updates automatically when Streams changes.
+A textarea with the storage as JSON — **read-only** (you can select and copy, there is no editing in the textarea itself). The content updates automatically when Streams changes. Below it are three icon-only buttons:
+
+- **Copy to clipboard** (`i-carbon-copy-to-clipboard`) — copies the JSON text to the clipboard (`navigator.clipboard.writeText`, with a `document.execCommand('copy')` fallback for non-secure HTTP pages); shows a short status notice.
+- **Show QR code** (`i-carbon-qr-code`) — generates a QR code from the JSON with `qrcode-generator` and shows it in a modal dialog (white background for scanning). If the JSON is larger than the QR capacity (~2953 bytes at error-correction level L), an error notice explains that it is too large.
+- **Import from clipboard** (`i-carbon-paste`) — reads JSON from the clipboard, validates/normalizes it with `parseStorage` and replaces the current config in the store (which syncs it to the server and localStorage). On non-secure HTTP pages, where browsers block `navigator.clipboard.readText`, a fallback dialog opens asking to paste the JSON (`Ctrl+V`) and press Import.
 
 ```json
 {

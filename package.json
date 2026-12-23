@@ -1,7 +1,7 @@
 {
   "name": "rtsp-lab",
   "type": "module",
-  "version": "1.15.4",
+  "version": "1.16.0",
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "description": "Web UI for viewing and editing RTSP streams: Vue 3 + Vite, Node.js + ffmpeg RTSP→HLS relay, Docker",
@@ -39,6 +39,7 @@
     "hls.js": "catalog:frontend",
     "nprogress": "catalog:frontend",
     "pinia": "catalog:frontend",
+    "qrcode-generator": "catalog:frontend",
     "vue": "catalog:frontend",
     "vue-i18n": "catalog:frontend",
     "vue-router": "catalog:frontend"
