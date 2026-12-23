@@ -59,6 +59,13 @@ const events = ref<ClipEvent[]>([])
 const eventsError = ref('')
 const selectedEvent = ref<ClipEvent | null>(null)
 const thumbFailed = ref<Record<number, boolean>>({})
+const deletingIds = ref<Record<number, boolean>>({})
+const periodDialogOpen = ref(false)
+const periodConfirm = ref(false)
+const periodBusy = ref(false)
+const periodError = ref('')
+const periodFromKey = ref('')
+const periodToKey = ref('')
 const calendarSectionEl = ref<HTMLElement | null>(null)
 const calendarWrapEl = ref<HTMLElement | null>(null)
 const yearDropdownEl = ref<HTMLElement | null>(null)
@@ -372,8 +379,99 @@ function closeEventModal() {
   selectedEvent.value = null
 }
 
+async function deleteEvent(event: ClipEvent) {
+  if (event.status === 'recording' || deletingIds.value[event.clipId])
+    return
+  deletingIds.value = { ...deletingIds.value, [event.clipId]: true }
+  try {
+    const res = await fetch(`/api/clips/${event.clipId}`, { method: 'DELETE' })
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    }
+    events.value = events.value.filter(item => item.clipId !== event.clipId)
+    if (selectedEvent.value?.clipId === event.clipId)
+      selectedEvent.value = null
+    await fetchCalendar()
+  }
+  catch (e) {
+    eventsError.value = e instanceof Error ? e.message : 'Delete failed'
+  }
+  finally {
+    const next = { ...deletingIds.value }
+    delete next[event.clipId]
+    deletingIds.value = next
+  }
+}
+
+function openPeriodDialog() {
+  periodFromKey.value = selectedDateKey.value
+  periodToKey.value = selectedDateKey.value
+  periodConfirm.value = false
+  periodError.value = ''
+  periodDialogOpen.value = true
+}
+
+function closePeriodDialog() {
+  if (periodBusy.value)
+    return
+  periodDialogOpen.value = false
+  periodConfirm.value = false
+  periodError.value = ''
+}
+
+function goPeriodConfirm() {
+  periodError.value = ''
+  if (!periodFromKey.value || !periodToKey.value) {
+    periodError.value = 'Choose both dates'
+    return
+  }
+  const from = dateKeyToMs(periodFromKey.value)
+  const to = nextDateKeyMs(periodToKey.value)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    periodError.value = 'The end date must not be earlier than the start date'
+    return
+  }
+  periodConfirm.value = true
+}
+
+async function confirmPeriodDelete() {
+  if (periodBusy.value)
+    return
+  periodBusy.value = true
+  periodError.value = ''
+  try {
+    const from = dateKeyToMs(periodFromKey.value)
+    const to = nextDateKeyMs(periodToKey.value)
+    const res = await fetch('/api/clips/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: sourceKey.value || undefined, from, to }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    }
+    if (selectedEvent.value && selectedEvent.value.startedAt >= from && selectedEvent.value.startedAt < to)
+      selectedEvent.value = null
+    periodDialogOpen.value = false
+    periodConfirm.value = false
+    await Promise.all([fetchCalendar(), fetchEvents()])
+  }
+  catch (e) {
+    periodError.value = e instanceof Error ? e.message : 'Delete failed'
+  }
+  finally {
+    periodBusy.value = false
+  }
+}
+
 function onWindowKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && selectedEvent.value)
+  if (event.key !== 'Escape')
+    return
+  if (periodDialogOpen.value)
+    closePeriodDialog()
+  else if (selectedEvent.value)
     closeEventModal()
 }
 
@@ -594,9 +692,21 @@ onBeforeUnmount(() => {
               </span>
             </button>
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <span class="font-medium">{{ event.type === 'video' ? 'Video clip' : event.type }}</span>
-                <span class="text-gray-500 font-mono dark:text-gray-400">{{ formatTime(event.startedAt) }}</span>
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex flex-wrap items-baseline gap-2">
+                  <span class="font-medium">{{ event.type === 'video' ? 'Video clip' : event.type }}</span>
+                  <span class="text-gray-500 font-mono dark:text-gray-400">{{ formatTime(event.startedAt) }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
+                  :disabled="event.status === 'recording' || deletingIds[event.clipId]"
+                  :title="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
+                  :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
+                  @click="deleteEvent(event)"
+                >
+                  <span class="i-carbon-trash-can block text-sm" />
+                </button>
               </div>
               <div class="mt-0.5 text-gray-500 dark:text-gray-400">
                 {{ formatDuration(event.durationMs) }} · {{ event.sourceLabel }}
@@ -606,6 +716,17 @@ onBeforeUnmount(() => {
           </div>
         </li>
       </ol>
+
+      <div class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
+        <button
+          type="button"
+          class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 rounded px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+          @click="openPeriodDialog"
+        >
+          <span class="i-carbon-trash-can block text-sm" />
+          Delete for period…
+        </button>
+      </div>
     </section>
 
     <Teleport to="body">
@@ -636,6 +757,109 @@ onBeforeUnmount(() => {
             controls
             class="block max-h-[75vh] w-full bg-black"
           />
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="periodDialogOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Delete clips for period"
+        @click.self="closePeriodDialog"
+      >
+        <div class="max-w-md w-full overflow-hidden border border-gray-300 rounded-lg bg-white text-xs shadow-xl dark:border-gray-700 dark:bg-gray-900">
+          <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
+            <span class="text-sm font-medium">Delete clips for period</span>
+            <button
+              type="button"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 disabled:cursor-default hover:bg-gray-500/10 dark:text-gray-400 disabled:opacity-40"
+              aria-label="Close"
+              title="Close"
+              :disabled="periodBusy"
+              @click="closePeriodDialog"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div v-if="!periodConfirm" class="p-4">
+            <p class="text-gray-600 dark:text-gray-300">
+              Choose the date range to delete clips for the current stream:
+            </p>
+            <div class="mt-3 flex flex-wrap gap-3">
+              <label class="min-w-0 flex-1">
+                <span class="block text-[10px] text-gray-500 dark:text-gray-400">From</span>
+                <input
+                  v-model="periodFromKey"
+                  type="date"
+                  class="mt-1 w-full cursor-pointer border border-gray-300 rounded bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
+                >
+              </label>
+              <label class="min-w-0 flex-1">
+                <span class="block text-[10px] text-gray-500 dark:text-gray-400">To</span>
+                <input
+                  v-model="periodToKey"
+                  type="date"
+                  class="mt-1 w-full cursor-pointer border border-gray-300 rounded bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
+                >
+              </label>
+            </div>
+            <p v-if="periodError" class="mt-3 text-red-600 dark:text-red-400">
+              {{ periodError }}
+            </p>
+            <div class="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                class="cursor-pointer border border-gray-300 rounded px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
+                @click="closePeriodDialog"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="cursor-pointer rounded bg-red-600 px-3 py-1 text-white font-medium hover:bg-red-700"
+                @click="goPeriodConfirm"
+              >
+                Delete…
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="p-4">
+            <p class="text-gray-700 dark:text-gray-200">
+              Delete all clips for the current stream from
+              <span class="font-mono">{{ formatDateLong(periodFromKey) }}</span>
+              to
+              <span class="font-mono">{{ formatDateLong(periodToKey) }}</span>?
+            </p>
+            <p class="mt-2 text-gray-500 dark:text-gray-400">
+              This cannot be undone.
+            </p>
+            <p v-if="periodError" class="mt-3 text-red-600 dark:text-red-400">
+              {{ periodError }}
+            </p>
+            <div class="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                class="cursor-pointer border border-gray-300 rounded px-3 py-1 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
+                :disabled="periodBusy"
+                @click="closePeriodDialog"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="cursor-pointer rounded bg-red-600 px-3 py-1 text-white font-medium disabled:cursor-default hover:bg-red-700 disabled:opacity-40"
+                :disabled="periodBusy"
+                @click="confirmPeriodDelete"
+              >
+                {{ periodBusy ? 'Deleting…' : 'Yes, delete' }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </Teleport>

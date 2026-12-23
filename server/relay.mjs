@@ -57,7 +57,8 @@ const MAX_CLIP_PRE_ROLL_SEC = 20
 const MAX_CLIP_RETENTION_DAYS = 365
 const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 const CLIP_RETRY_COOLDOWN_MS = 10_000
-const CLIP_FOLLOWUP_MIN_ACTIVITY = 0.5
+const CLIP_VALIDATE_MIN_ACTIVITY = 0.5
+const CLIP_VALIDATE_MIN_FRAMES = 2
 const RING_SEGMENT_SECONDS = 2
 const RING_SEGMENT_MS = RING_SEGMENT_SECONDS * 1000
 const RING_KEEP_MS = 24_000
@@ -1050,8 +1051,6 @@ function handleClipActivity(monitor, score) {
       startClipRecording(monitor)
     return
   }
-  if (score > rec.maxActivity)
-    rec.maxActivity = score
   if (rec.stopRequested)
     return
   const now = Date.now()
@@ -1073,7 +1072,7 @@ function handleClipActivity(monitor, score) {
 }
 
 function startClipRecording(monitor) {
-  if (monitor.recording || monitor.stopping || monitorsStopping || !dbStatements || !monitor.ringDir)
+  if (monitor.recording || monitor.stopping || monitorsStopping || !monitor.ringDir)
     return
   const now = Date.now()
   const preRollMs = Math.min(MAX_CLIP_PRE_ROLL_SEC, Math.max(0, clipSettings.clipPreRollSec)) * 1000
@@ -1082,27 +1081,16 @@ function startClipRecording(monitor) {
     .sort((a, b) => a.startTime - b.startTime)
   const startedAt = preRoll.length ? preRoll[0].startTime : now
   const filename = `${monitor.key}-${startedAt}.mp4`
-  const filePath = path.join(CLIPS_DIR, filename)
-  let clipId
-  try {
-    const result = dbStatements.insertClip.run(monitor.key, startedAt, filename, startedAt)
-    clipId = Number(result.lastInsertRowid)
-  }
-  catch (err) {
-    console.error('[clips] failed to create clip record:', err.message)
-    return
-  }
   const rec = {
-    id: clipId,
+    id: null,
     filename,
-    filePath,
+    filePath: path.join(CLIPS_DIR, filename),
     ringDir: monitor.ringDir,
     segments: new Set(preRoll.map(segment => segment.filename)),
     startedAt,
     endedAt: null,
     stopRequested: false,
     holdStart: null,
-    maxActivity: 0,
     finalized: false,
     finalizeTimer: null,
     finished: null,
@@ -1208,6 +1196,86 @@ async function generateClipThumbnail(filePath, thumbPath, durationMs) {
   }
 }
 
+function normalizedMotionPercent(prev, cur) {
+  const size = MONITOR_FRAME_SIZE
+  let sumPrev = 0
+  let sumCur = 0
+  for (let i = 0; i < size; i++) {
+    sumPrev += prev[i]
+    sumCur += cur[i]
+  }
+  const meanPrev = sumPrev / size
+  const meanCur = sumCur / size
+  let changed = 0
+  for (let i = 0; i < size; i++) {
+    const delta = (cur[i] - meanCur) - (prev[i] - meanPrev)
+    if (Math.abs(delta) > MONITOR_PIXEL_DELTA)
+      changed++
+  }
+  return (changed / size) * 100
+}
+
+function validateClipMotion(filePath) {
+  return new Promise((resolve) => {
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      filePath,
+      '-vf',
+      `fps=1,scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT},format=gray`,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      'pipe:1',
+    ]
+    let proc
+    try {
+      proc = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    }
+    catch {
+      resolve(false)
+      return
+    }
+    let chunk = Buffer.alloc(0)
+    let prev = null
+    let activeFrames = 0
+    let done = false
+    let timer = null
+    const finish = (ok) => {
+      if (done)
+        return
+      done = true
+      if (timer)
+        clearTimeout(timer)
+      resolve(ok)
+    }
+    timer = setTimeout(() => {
+      if (proc.exitCode === null)
+        killQuietly(proc)
+      finish(false)
+    }, 20_000)
+    timer.unref?.()
+    proc.stdout.on('data', (data) => {
+      chunk = chunk.length ? Buffer.concat([chunk, data]) : data
+      while (chunk.length >= MONITOR_FRAME_SIZE) {
+        const frame = chunk.subarray(0, MONITOR_FRAME_SIZE)
+        chunk = chunk.length === MONITOR_FRAME_SIZE ? Buffer.alloc(0) : Buffer.from(chunk.subarray(MONITOR_FRAME_SIZE))
+        if (prev) {
+          const score = normalizedMotionPercent(prev, frame)
+          if (score >= CLIP_VALIDATE_MIN_ACTIVITY)
+            activeFrames++
+        }
+        prev = Buffer.from(frame)
+      }
+    })
+    proc.on('error', () => finish(false))
+    proc.on('close', code => finish(code === 0 && activeFrames >= CLIP_VALIDATE_MIN_FRAMES))
+  })
+}
+
 function runConcatSegments(segmentPaths, listPath, outPath) {
   return new Promise((resolve) => {
     const content = `${segmentPaths.map(filePath => `file '${filePath}'`).join('\n')}\n`
@@ -1296,7 +1364,7 @@ async function finalizeClip(monitor, rec) {
       let firstStart = rec.startedAt
       let ok = false
       if (segments.length) {
-        const listPath = path.join(CLIPS_DIR, `.concat-${rec.id}-${Date.now()}.txt`)
+        const listPath = path.join(CLIPS_DIR, `.concat-${monitor.key}-${Date.now()}.txt`)
         ok = await runConcatSegments(segments.map(segment => segment.filePath), listPath, rec.filePath)
         await rm(listPath, { force: true }).catch(() => {})
         if (ok) {
@@ -1311,29 +1379,26 @@ async function finalizeClip(monitor, rec) {
         firstStart = segments[0].startTime
         durationMs = Math.max(0, segments[segments.length - 1].startTime + RING_SEGMENT_MS - firstStart)
       }
-      const hasFollowupMotion = rec.maxActivity >= CLIP_FOLLOWUP_MIN_ACTIVITY
-      const keep = ok && sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000 && hasFollowupMotion
+      let hasMotion = false
+      if (ok && sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000)
+        hasMotion = await validateClipMotion(rec.filePath)
+      const keep = ok && sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000 && hasMotion
       if (keep) {
         let thumbPath = null
         if (await generateClipThumbnail(rec.filePath, path.join(CLIPS_DIR, thumbFilename), durationMs))
           thumbPath = thumbFilename
-        const result = dbStatements.finalizeClip.run(
+        dbStatements.insertCompletedClip.run(
+          monitor.key,
           firstStart,
           firstStart + durationMs,
+          rec.filename,
+          thumbPath,
           durationMs,
           sizeBytes,
-          'completed',
-          thumbPath,
-          rec.id,
+          Date.now(),
         )
-        if (!result.changes) {
-          await rm(rec.filePath, { force: true }).catch(() => {})
-          if (thumbPath)
-            await rm(path.join(CLIPS_DIR, thumbFilename), { force: true }).catch(() => {})
-        }
       }
       else {
-        dbStatements.deleteClip.run(rec.id)
         await rm(rec.filePath, { force: true }).catch(() => {})
         await rm(path.join(CLIPS_DIR, thumbFilename), { force: true }).catch(() => {})
       }
@@ -1796,6 +1861,10 @@ function prepareDbStatements() {
     insertClip: db.prepare(`
       INSERT INTO clips (source_id, started_at, path, status, created_at)
       VALUES (?, ?, ?, 'recording', ?)
+    `),
+    insertCompletedClip: db.prepare(`
+      INSERT INTO clips (source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'completed', ?)
     `),
     finalizeClip: db.prepare(`
       UPDATE clips
@@ -2841,6 +2910,45 @@ export async function handleRelayRequest(req, res) {
     const body = await readJsonBody(req)
     await monitorReady
     sendJson(res, 200, getMonitorClips(body?.source, body))
+    return true
+  }
+
+  if (pathname === '/api/clips/delete' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    const rawFrom = Number(body?.from)
+    const rawTo = Number(body?.to)
+    if (!Number.isFinite(rawFrom) || !Number.isFinite(rawTo) || rawTo <= rawFrom)
+      throw new RelayError(400, 'Invalid period')
+    const source = typeof body?.source === 'string' ? body.source.trim() : ''
+    const rows = source
+      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), rawTo, rawFrom)
+      : dbStatements.selectClipsByRange.all(rawTo, rawFrom)
+    let deleted = 0
+    for (const row of rows) {
+      if (row.status === 'recording')
+        continue
+      await removeClipRow(row)
+      deleted++
+    }
+    sendJson(res, 200, { ok: true, deleted })
+    return true
+  }
+
+  const clipMatch = pathname.match(/^\/api\/clips\/(\d+)$/)
+  if (clipMatch && method === 'DELETE') {
+    await monitorReady
+    const row = dbStatements?.selectClipById.get(Number(clipMatch[1]))
+    if (!row) {
+      sendJson(res, 404, { error: 'Clip not found' })
+      return true
+    }
+    if (row.status === 'recording') {
+      sendJson(res, 409, { error: 'Clip is still recording' })
+      return true
+    }
+    await removeClipRow(row)
+    sendJson(res, 200, { ok: true })
     return true
   }
 

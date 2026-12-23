@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.14.0] - 2026-12-23
+
+### Added
+
+- **Clip deletion**: an icon-only Delete button next to each event in the vertical timeline deletes that clip (file, thumbnail, SQLite row) via `DELETE /api/clips/:id`; at the bottom of the events feed, **Delete for period…** opens a date-range dialog with a confirmation step for deleting all clips of the current stream in that period via `POST /api/clips/delete`.
+- **Motion validation of saved clips**: after concatenating the ring segments, the final MP4 is checked with ffmpeg (1 fps, 64×36 grayscale, brightness-normalized frame difference). A clip is saved only if at least 2 frame transitions show at least 0.5% local motion; clips without real movement (e.g. triggered by a single exposure/brightness jump) are discarded together with their file. The clip row is inserted only after successful validation, so the vertical timeline never shows an empty clip.
+
 ## [1.13.0] - 2026-12-23
 
 ### Added
@@ -332,6 +339,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.14.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.14.0
 [1.13.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.13.0
 [1.12.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.12.0
 [1.11.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.1
