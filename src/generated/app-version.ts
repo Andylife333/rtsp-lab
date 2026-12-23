@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.11.1'
+export const APP_VERSION = '1.12.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.12.0',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Main page no longer auto-plays the active slide: it shows a Play button (and the same button to retry after an error). The relay stream is started only after clicking Play; switching slides, changing stream settings or leaving the page stops playback and shows Play again, so idle browsing does not open RTSP sessions.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.11.1',
     date: '2026-12-23',

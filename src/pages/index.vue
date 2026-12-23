@@ -56,13 +56,18 @@ function setVideoEl(el: Element | ComponentPublicInstance | null) {
 }
 
 function playCurrent() {
-  // always stop the previous slide first (even if the new one has an invalid source)
+  // always stop the previous slide/attempt first (even if the new one has an invalid source)
   stop()
   error.value = ''
   const item = currentStream.value
   if (!item)
     return
   start(item.source, item.quality ?? '', item.audio === 'off' ? 'off' : 'on')
+}
+
+function resetPlayback() {
+  stop()
+  error.value = ''
 }
 
 function goTo(index: number) {
@@ -80,10 +85,10 @@ function next() {
   goTo(current.value + 1)
 }
 
-// changing the slide or the stream list/settings restarts playback;
-// immediate — to start the stream right away when entering with already loaded storage
+// changing the slide or the stream list/settings stops playback and returns to the Play button;
+// the stream is started only after pressing Play (saves server/RTSP resources)
 watch([current, playlistKey], () => {
-  playCurrent()
+  resetPlayback()
 }, { immediate: true })
 
 onMounted(() => {
@@ -155,8 +160,17 @@ onBeforeUnmount(() => {
                 <div v-if="loading" class="py-24 text-center text-sm text-gray-200">
                   Connecting to stream…
                 </div>
-                <div v-else-if="error" class="px-6 py-16 text-center text-sm text-red-400">
-                  {{ error }}
+                <div v-else-if="error" class="flex flex-col items-center gap-3 px-6 py-16 text-center text-sm text-red-400">
+                  <div>{{ error }}</div>
+                  <button
+                    type="button"
+                    class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium hover:bg-teal-700"
+                    aria-label="Play"
+                    title="Play"
+                    @click="playCurrent"
+                  >
+                    ▶︎ Play
+                  </button>
                 </div>
                 <video
                   v-else-if="stream"
@@ -167,8 +181,17 @@ onBeforeUnmount(() => {
                   autoplay
                   playsinline
                 />
-                <div v-else class="py-24 text-center text-sm text-gray-300">
-                  Stream is not running
+                <div v-else class="flex flex-col items-center justify-center gap-3 py-24 text-sm text-gray-300">
+                  <div>Stream is not running</div>
+                  <button
+                    type="button"
+                    class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium hover:bg-teal-700"
+                    aria-label="Play"
+                    title="Play"
+                    @click="playCurrent"
+                  >
+                    ▶︎ Play
+                  </button>
                 </div>
               </template>
             </div>

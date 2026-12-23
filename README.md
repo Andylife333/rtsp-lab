@@ -21,7 +21,7 @@ The home page shows the streams from storage (as edited in Streams) as a **horiz
 - each slide contains a video window and a caption: number, `source`, `quality` and an audio icon: 🔈 — audio on, 🔇 — off (`title`/`aria-label` "Audio: on/off");
 - the video always has `width: 100%` of its box and keeps the stream's natural aspect ratio (`height: auto`); the slider height follows the active slide, so it changes when switching slides;
 - if a stream has a saved `crop` (`{ x, y, w, h }` as fractions of the frame), the slider shows only that area: the box gets the aspect ratio of the area and the `<video>` stays `width: 100%` of it; in Chromium the crop is applied with CSS `object-view-box: inset(...)`, other browsers use a transform-based fallback (client-side crop, the relay is not involved); without `crop` the whole frame is shown;
-- only the active slide plays automatically (with its `quality` and `audio`); when switching, the previous stream is stopped on the server and a new one is started; leaving the page stops the stream;
+- the stream is **not started automatically**: the active slide shows a **Play** button, and the relay stream starts only after clicking it (the button is also shown to retry after an error). Switching slides, changing the stream list/settings, or leaving the page stops the running relay stream and returns to the Play button — so only streams you explicitly start use RTSP sessions;
 - if a stream fails to start, an error is shown in the slide window; if storage is empty, there is a hint to add streams in Streams.
 
 Below the slider is the **activity timeline** (`src/components/ActivityTimeline.vue`) with two synchronized heatmap rows — **Video** (frame change) and **Audio** (audio level):

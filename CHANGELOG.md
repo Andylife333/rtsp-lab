@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.12.0] - 2026-12-23
+
+### Changed
+
+- Main page no longer auto-plays the active slide: it shows a **Play** button (and the same button to retry after an error). The relay stream is started only after clicking Play; switching slides, changing stream settings or leaving the page stops playback and shows Play again, so idle browsing does not open RTSP sessions.
+
 ## [1.11.1] - 2026-12-23
 
 ### Fixed
@@ -317,6 +323,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.12.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.12.0
 [1.11.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.0
 [1.10.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.3
