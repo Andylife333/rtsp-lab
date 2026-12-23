@@ -198,7 +198,10 @@ onBeforeUnmount(() => {
 
             <div class="flex flex-wrap items-center gap-2 p-3 text-sm">
               <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
-              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
+              <span class="min-w-0 flex-1">
+                <span v-if="item.title" class="block truncate text-sm font-medium" :title="item.title">{{ item.title }}</span>
+                <span class="block truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
+              </span>
               <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"

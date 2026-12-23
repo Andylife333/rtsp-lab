@@ -4,6 +4,18 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.15.0] - 2026-12-23
+
+### Added
+
+- **Stream Title**: streams now have an optional `title` field (max 150 characters, trimmed). It is edited in the Streams add/edit forms, shown in the stream list and on the Main slide caption (above the source), exported/imported in the config JSON and localStorage, persisted in the server config, and used as the source label in events instead of `Stream #N` when non-empty.
+
+### Changed
+
+- Calendar: future days are dimmed and cannot be clicked/selected; the hover tooltip and aria-label now include the weekday (e.g. `Tuesday, December 23, 2026`).
+- Activity timeline: the `?` help icon now opens a custom dark multiline tooltip (same style as the timeline hover) with the same info split into lines instead of the native `title`.
+- Calendar and Events on Main are combined into one bordered visual block without a gap/separate border between them.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added
@@ -339,6 +351,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.15.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.0
 [1.14.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.14.0
 [1.13.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.13.0
 [1.12.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.12.0

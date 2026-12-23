@@ -9,12 +9,20 @@ export interface CropRect {
 }
 
 export interface StreamConfig {
+  /** Optional display title (max 150 characters) */
+  title: string
   source: string
   quality: string
   /** 'on' | 'off' — whether to include the audio track in HLS */
   audio: string
   /** Crop area (for the slider) or null — show the whole frame */
   crop: CropRect | null
+}
+
+export const MAX_STREAM_TITLE_LENGTH = 150
+
+export function normalizeStreamTitle(value: unknown) {
+  return typeof value === 'string' ? value.trim().slice(0, MAX_STREAM_TITLE_LENGTH) : ''
 }
 
 export const DEFAULT_SENSITIVITY = 10
@@ -142,11 +150,14 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
       const s = item as Record<string, unknown>
       if (typeof s.source !== 'string')
         return { data: null, error: `streams[${i}].source must be a string` }
+      if (s.title !== undefined && typeof s.title !== 'string')
+        return { data: null, error: `streams[${i}].title must be a string (max ${MAX_STREAM_TITLE_LENGTH} characters)` }
       if (s.quality !== undefined && typeof s.quality !== 'string')
         return { data: null, error: `streams[${i}].quality must be a string` }
       if (s.audio !== undefined && typeof s.audio !== 'string')
         return { data: null, error: `streams[${i}].audio must be a string ("on" or "off")` }
       streams.push({
+        title: normalizeStreamTitle(s.title),
         source: s.source,
         quality: typeof s.quality === 'string' ? s.quality : '',
         audio: typeof s.audio === 'string' && s.audio.trim().toLowerCase() === 'off' ? 'off' : 'on',
@@ -250,7 +261,7 @@ export const useStorageStore = defineStore('storage', () => {
   function setData(next: StorageData) {
     const clipThreshold = clampSensitivity(next.clipThreshold)
     data.value = {
-      streams: next.streams.map(s => ({ source: s.source, quality: s.quality, audio: s.audio, crop: copyCrop(s.crop) })),
+      streams: next.streams.map(s => ({ title: normalizeStreamTitle(s.title), source: s.source, quality: s.quality, audio: s.audio, crop: copyCrop(s.crop) })),
       sensitivity: clampSensitivity(next.sensitivity),
       soundThreshold: clampSensitivity(next.soundThreshold),
       clipThreshold,
@@ -264,7 +275,13 @@ export const useStorageStore = defineStore('storage', () => {
   }
 
   function addStream(stream: StreamConfig): number {
-    data.value.streams.push({ source: stream.source, quality: stream.quality, audio: stream.audio, crop: copyCrop(stream.crop) })
+    data.value.streams.push({
+      title: normalizeStreamTitle(stream.title),
+      source: stream.source,
+      quality: stream.quality,
+      audio: stream.audio,
+      crop: copyCrop(stream.crop),
+    })
     return data.value.streams.length - 1
   }
 

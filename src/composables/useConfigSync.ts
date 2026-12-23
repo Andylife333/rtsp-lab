@@ -19,6 +19,7 @@ export function useConfigSync() {
   function serialize() {
     return JSON.stringify({
       streams: store.data.streams.map(s => ({
+        title: s.title,
         source: s.source,
         quality: s.quality,
         audio: s.audio,

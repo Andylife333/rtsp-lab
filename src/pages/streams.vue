@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { CropRect } from '~/stores/storage'
+import { MAX_STREAM_TITLE_LENGTH, normalizeStreamTitle } from '~/stores/storage'
 
 defineOptions({
   name: 'StreamsPage',
@@ -50,6 +51,7 @@ const sourceInput = ref<HTMLInputElement | null>(null)
 
 /** Add-stream form (opened by the "+" button) */
 const formOpen = ref(false)
+const newTitle = ref('')
 const newSource = ref('')
 const newQuality = ref('middle')
 
@@ -82,7 +84,8 @@ const CROP_HANDLES = [
 const CROP_MIN = 0.05
 const CROP_DEFAULT: CropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
 
-// Draft settings of the open stream: Source/Quality/Audio/Crop change here and are applied by the Save button
+// Draft settings of the open stream: Title/Source/Quality/Audio/Crop change here and are applied by the Save button
+const draftTitle = ref('')
 const draftSource = ref('')
 const draftQuality = ref('')
 const draftAudio = ref('on')
@@ -118,6 +121,7 @@ function copyCrop(crop: CropRect | null | undefined): CropRect | null {
 
 function syncDraft() {
   const item = editingStream.value
+  draftTitle.value = item?.title ?? ''
   draftSource.value = item?.source ?? ''
   draftQuality.value = item?.quality ?? ''
   draftAudio.value = item?.audio === 'off' ? 'off' : 'on'
@@ -144,7 +148,8 @@ const hasDraftChanges = computed(() => {
   const item = editingStream.value
   if (!item)
     return false
-  return draftSource.value.trim() !== item.source
+  return normalizeStreamTitle(draftTitle.value) !== item.title
+    || draftSource.value.trim() !== item.source
     || draftQuality.value !== item.quality
     || draftAudio.value !== (item.audio === 'off' ? 'off' : 'on')
     || !sameCrop(draftCrop.value, item.crop)
@@ -207,6 +212,7 @@ function toggleForm() {
     if (stream.value || loading.value)
       stop()
     editingIndex.value = null
+    newTitle.value = ''
     newSource.value = ''
     newQuality.value = 'middle'
     nextTick(() => sourceInput.value?.focus())
@@ -218,8 +224,9 @@ function addNewStream() {
   if (!link)
     return
   error.value = ''
-  store.addStream({ source: link, quality: newQuality.value, audio: 'on', crop: null })
+  store.addStream({ title: normalizeStreamTitle(newTitle.value), source: link, quality: newQuality.value, audio: 'on', crop: null })
   formOpen.value = false
+  newTitle.value = ''
   newSource.value = ''
   newQuality.value = 'middle'
 }
@@ -276,7 +283,7 @@ function chooseAudio(value: string) {
   error.value = ''
 }
 
-// Save: applies the draft (Source/Quality/Audio/Crop) to storage and to the playing stream
+// Save: applies the draft (Title/Source/Quality/Audio/Crop) to storage and to the playing stream
 function saveEdits() {
   const item = editingStream.value
   if (!item)
@@ -285,23 +292,27 @@ function saveEdits() {
   if (!link)
     return
   error.value = ''
+  const nextTitle = normalizeStreamTitle(draftTitle.value)
   const nextQuality = draftQuality.value
   const nextAudio = draftAudio.value === 'off' ? 'off' : 'on'
   const nextCrop = copyCrop(draftCrop.value)
+  draftTitle.value = nextTitle
   draftSource.value = link
-  const changed = link !== item.source
+  const streamChanged = link !== item.source
     || nextQuality !== item.quality
     || nextAudio !== (item.audio === 'off' ? 'off' : 'on')
     || !sameCrop(nextCrop, item.crop)
+  const changed = nextTitle !== item.title || streamChanged
   if (!changed)
     return
   const active = Boolean(stream.value || loading.value)
+  item.title = nextTitle
   item.source = link
   item.quality = nextQuality
   item.audio = nextAudio
   item.crop = nextCrop
-  if (active) {
-    // new values are applied to the playing stream via a seamless restart
+  if (active && streamChanged) {
+    // new stream values are applied to the playing stream via a seamless restart
     startStream(link, nextQuality, nextAudio, true)
   }
 }
@@ -457,6 +468,8 @@ const infoRows = computed(() => {
 
   const v = info.video
   const rows: { label: string, value: string }[] = []
+  if (editingStream.value?.title)
+    rows.push({ label: 'Title', value: editingStream.value.title })
 
   const sourceSize = v.width && v.height ? `${v.width} × ${v.height}` : '—'
   const out = v.output
@@ -585,7 +598,10 @@ const infoRows = computed(() => {
               @click="clickStream(index)"
             >
               <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
-              <span class="min-w-0 flex-1 truncate text-xs font-mono" :title="item.source || undefined">{{ item.source || '— no source —' }}</span>
+              <span class="min-w-0 flex-1">
+                <span v-if="item.title" class="block truncate text-xs font-medium" :title="item.title">{{ item.title }}</span>
+                <span class="block truncate text-xs text-gray-500 font-mono dark:text-gray-400" :title="item.source || undefined">{{ item.source || '— no source —' }}</span>
+              </span>
               <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
@@ -612,6 +628,19 @@ const infoRows = computed(() => {
     </section>
 
     <div v-if="formOpen" class="mt-4 text-sm space-y-2">
+      <div class="flex items-center gap-2">
+        <label for="new-title" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Title</label>
+        <input
+          id="new-title"
+          v-model="newTitle"
+          type="text"
+          :maxlength="MAX_STREAM_TITLE_LENGTH"
+          placeholder="Stream title (optional)"
+          spellcheck="false"
+          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          @keydown.enter.prevent="addNewStream"
+        >
+      </div>
       <div class="flex items-center gap-2">
         <label for="new-source" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Source</label>
         <input
@@ -836,27 +865,42 @@ const infoRows = computed(() => {
       </button>
     </div>
 
-    <!-- Editing the open stream: Source + Save (applies Source/Quality/Audio/Crop) -->
-    <div v-if="editingStream" class="mt-4 flex items-center gap-2 text-sm">
-      <label for="edit-source" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Source</label>
-      <input
-        id="edit-source"
-        v-model="draftSource"
-        type="text"
-        placeholder="rtsp://nnnnn:xxxxx@192.168.0.138:554/..."
-        spellcheck="false"
-        class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
-        @keydown.enter.prevent="saveEdits"
-      >
-      <button
-        type="button"
-        class="shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
-        :disabled="!hasDraftChanges"
-        title="Apply changes"
-        @click="saveEdits"
-      >
-        Save
-      </button>
+    <!-- Editing the open stream: Title + Source + Save (applies Title/Source/Quality/Audio/Crop) -->
+    <div v-if="editingStream" class="mt-4 text-sm space-y-2">
+      <div class="flex items-center gap-2">
+        <label for="edit-title" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Title</label>
+        <input
+          id="edit-title"
+          v-model="draftTitle"
+          type="text"
+          :maxlength="MAX_STREAM_TITLE_LENGTH"
+          placeholder="Stream title (optional)"
+          spellcheck="false"
+          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          @keydown.enter.prevent="saveEdits"
+        >
+      </div>
+      <div class="flex items-center gap-2">
+        <label for="edit-source" class="w-16 shrink-0 text-gray-500 dark:text-gray-400">Source</label>
+        <input
+          id="edit-source"
+          v-model="draftSource"
+          type="text"
+          placeholder="rtsp://nnnnn:xxxxx@192.168.0.138:554/..."
+          spellcheck="false"
+          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          @keydown.enter.prevent="saveEdits"
+        >
+        <button
+          type="button"
+          class="shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
+          :disabled="!hasDraftChanges"
+          title="Apply changes"
+          @click="saveEdits"
+        >
+          Save
+        </button>
+      </div>
     </div>
 
     <section

@@ -12,9 +12,30 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.14.0'
+export const APP_VERSION = '1.15.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.15.0',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Stream Title: streams now have an optional title field (max 150 characters, trimmed). It is edited in the Streams add/edit forms, shown in the stream list and on the Main slide caption (above the source), exported/imported in the config JSON and localStorage, persisted in the server config, and used as the source label in events instead of Stream #N when non-empty.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Calendar: future days are dimmed and cannot be clicked/selected; the hover tooltip and aria-label now include the weekday (e.g. Tuesday, December 23, 2026).',
+          'Activity timeline: the ? help icon now opens a custom dark multiline tooltip (same style as the timeline hover) with the same info split into lines instead of the native title.',
+          'Calendar and Events on Main are combined into one bordered visual block without a gap/separate border between them.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.14.0',
     date: '2026-12-23',

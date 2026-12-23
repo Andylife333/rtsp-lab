@@ -57,6 +57,7 @@ const MAX_CLIP_PRE_ROLL_SEC = 20
 const MAX_CLIP_RETENTION_DAYS = 365
 const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 const CLIP_RETRY_COOLDOWN_MS = 10_000
+const MAX_STREAM_TITLE_LENGTH = 150
 const CLIP_VALIDATE_MIN_ACTIVITY = 0.5
 const CLIP_VALIDATE_MIN_FRAMES = 2
 const RING_SEGMENT_SECONDS = 2
@@ -2116,6 +2117,7 @@ function normalizeAppConfig(raw) {
       throw new RelayError(400, 'Invalid stream source in config')
     }
     streams.push({
+      title: typeof item.title === 'string' ? item.title.trim().slice(0, MAX_STREAM_TITLE_LENGTH) : '',
       source,
       quality: typeof item.quality === 'string' ? item.quality : '',
       audio: item.audio === 'off' ? 'off' : 'on',
@@ -2455,7 +2457,7 @@ function getSourceLabels() {
     config.streams.forEach((stream, index) => {
       const id = activityKey(stream.source)
       if (!labels.has(id))
-        labels.set(id, `Stream #${index + 1}`)
+        labels.set(id, stream.title || `Stream #${index + 1}`)
     })
   }
   if (dbStatements) {

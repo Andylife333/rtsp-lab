@@ -116,14 +116,21 @@ const audioLabelTitle = computed(() => {
   }
 })
 
-const hintText = computed(() => {
-  let text = `Today · Ctrl + wheel zoom · scroll or drag timeline · video ≥ ${threshold.value}% · audio ≥ ${soundThreshold.value}%`
+const hintLines = computed(() => {
+  const lines = [
+    'Today',
+    'Ctrl + wheel zoom · scroll or drag timeline',
+    `Video ≥ ${threshold.value}% · Audio ≥ ${soundThreshold.value}%`,
+  ]
   if (audioStatus.value === 'disabled')
-    text += ' · audio off'
+    lines.push('Audio off')
   else if (audioStatus.value === 'none')
-    text += ' · no audio'
-  return `${text} · click a recorded interval under Video to play`
+    lines.push('No audio')
+  lines.push('Click a recorded interval under Video to play')
+  return lines
 })
+
+const hintText = computed(() => hintLines.value.join('\n'))
 
 function heatColor(score: number, limit: number, baseHue: number) {
   if (score >= limit)
@@ -737,12 +744,17 @@ onBeforeUnmount(() => {
           />
           high
         </span>
-        <span
-          class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 rounded-full text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
-          role="img"
-          :title="hintText"
-          :aria-label="hintText"
-        >?</span>
+        <span class="group relative inline-flex">
+          <span
+            class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 rounded-full text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            role="img"
+            tabindex="0"
+            :aria-label="hintText"
+          >?</span>
+          <span class="pointer-events-none invisible absolute right-0 top-full z-30 mt-1 w-max rounded bg-gray-900/95 px-2 py-1 text-left text-[11px] text-white normal-case shadow-lg group-focus-within:visible group-hover:visible">
+            <span v-for="(line, index) in hintLines" :key="index" class="block whitespace-nowrap">{{ line }}</span>
+          </span>
+        </span>
       </div>
     </div>
 

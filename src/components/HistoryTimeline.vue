@@ -103,6 +103,15 @@ function formatDateLong(key: string) {
   })
 }
 
+function formatDateWithWeekday(key: string) {
+  return new Date(dateKeyToMs(key)).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 function formatTime(ts: number, seconds = true) {
   const d = new Date(ts)
   return seconds
@@ -223,12 +232,16 @@ function calendarCellStyle(cell: CalendarCell) {
   }
 }
 
+function isFutureCell(cell: CalendarCell) {
+  return dateKeyToMs(cell.key) > Date.now()
+}
+
 function isCellDim(cell: CalendarCell) {
   const dayEnd = nextDateKeyMs(cell.key)
   const cutoff = Date.now() - calendarRetentionDays.value * 24 * 60 * 60 * 1000
   if (dayEnd <= cutoff)
     return true
-  return dateKeyToMs(cell.key) > Date.now()
+  return isFutureCell(cell)
 }
 
 function calendarCellClasses(cell: CalendarCell) {
@@ -237,6 +250,7 @@ function calendarCellClasses(cell: CalendarCell) {
     'cal-cell-selected': cell.key === selectedDateKey.value,
     'cal-cell-today': cell.key === todayKey.value,
     'cal-cell-dim': isCellDim(cell),
+    'cal-cell-future': isFutureCell(cell),
   }
 }
 
@@ -245,7 +259,7 @@ function calendarCellTitle(cell: CalendarCell) {
   const clips = day?.clipCount ?? 0
   const duration = formatDuration(day?.durationMs ?? 0)
   const maxVideo = typeof day?.maxVideo === 'number' ? `${day.maxVideo.toFixed(1)}%` : 'no data'
-  return `${formatDateLong(cell.key)} · ${clips} clip${clips === 1 ? '' : 's'} · ${duration} · max video ${maxVideo}`
+  return `${formatDateWithWeekday(cell.key)} · ${clips} clip${clips === 1 ? '' : 's'} · ${duration} · max video ${maxVideo}`
 }
 
 function onCalendarCellEnter(cell: CalendarCell, event: MouseEvent | FocusEvent) {
@@ -276,7 +290,7 @@ function onCalendarCellLeave() {
 function selectDay(cell: CalendarCell) {
   calendarHover.value = null
   yearMenuOpen.value = false
-  if (cell.key === selectedDateKey.value)
+  if (isFutureCell(cell) || cell.key === selectedDateKey.value)
     return
   selectedDateKey.value = cell.key
 }
@@ -527,7 +541,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mt-3 text-xs space-y-3">
+  <div class="mt-3 text-xs">
     <section ref="calendarSectionEl" class="relative border border-gray-200 rounded p-3 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div ref="yearDropdownEl" class="relative">
@@ -619,6 +633,8 @@ onBeforeUnmount(() => {
                     :style="[calendarCellStyle(cell), { width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
                     :aria-label="calendarCellTitle(cell)"
                     :aria-pressed="cell.key === selectedDateKey"
+                    :aria-disabled="isFutureCell(cell) ? 'true' : undefined"
+                    :tabindex="isFutureCell(cell) ? -1 : undefined"
                     :data-date="cell.key"
                     @click="selectDay(cell)"
                     @mouseenter="onCalendarCellEnter(cell, $event)"
@@ -644,88 +660,88 @@ onBeforeUnmount(() => {
         :style="{ left: `${calendarHover.x}px`, top: `${calendarHover.y + 12}px`, transform: 'translateX(-50%)' }"
       >
         <div class="font-medium">
-          {{ formatDateLong(calendarHover.cell.key) }}
+          {{ formatDateWithWeekday(calendarHover.cell.key) }}
         </div>
         <div>Clips: {{ calendarHover.date?.clipCount ?? 0 }}</div>
         <div>Duration: {{ formatDuration(calendarHover.date?.durationMs ?? 0) }}</div>
         <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
       </div>
-    </section>
 
-    <section class="border border-gray-200 rounded p-3 dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <span class="text-sm font-medium">Events · {{ formatDateLong(selectedDateKey) }}</span>
-        <span class="text-gray-500 dark:text-gray-400">{{ events.length }}</span>
-      </div>
+      <div class="mt-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="text-sm font-medium">Events · {{ formatDateLong(selectedDateKey) }}</span>
+          <span class="text-gray-500 dark:text-gray-400">{{ events.length }}</span>
+        </div>
 
-      <p v-if="eventsError" class="mt-3 text-red-600 dark:text-red-400">
-        {{ eventsError }}
-      </p>
-      <p v-else-if="!events.length" class="mt-3 text-gray-500 dark:text-gray-400">
-        No events on this day.
-      </p>
+        <p v-if="eventsError" class="mt-3 text-red-600 dark:text-red-400">
+          {{ eventsError }}
+        </p>
+        <p v-else-if="!events.length" class="mt-3 text-gray-500 dark:text-gray-400">
+          No events on this day.
+        </p>
 
-      <ol v-else class="relative ml-1 mt-3 border-l border-gray-200 pl-4 dark:border-gray-700">
-        <li v-for="event in events" :key="event.id" class="relative pb-4 last:pb-0">
-          <span class="absolute top-0 h-2 w-2 rounded-full bg-teal-500 -left-[21px]" />
-          <div class="flex gap-3">
-            <button
-              type="button"
-              class="h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 rounded bg-gray-500/10 dark:border-gray-700"
-              :title="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
-              :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
-              @click="openEvent(event)"
-            >
-              <img
-                v-if="hasThumb(event)"
-                :src="event.thumbnailUrl || undefined"
-                alt="Clip preview"
-                class="block h-full w-full object-cover"
-                loading="lazy"
-                @error="onThumbError(event.clipId)"
+        <ol v-else class="relative ml-1 mt-3 border-l border-gray-200 pl-4 dark:border-gray-700">
+          <li v-for="event in events" :key="event.id" class="relative pb-4 last:pb-0">
+            <span class="absolute top-0 h-2 w-2 rounded-full bg-teal-500 -left-[21px]" />
+            <div class="flex gap-3">
+              <button
+                type="button"
+                class="h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 rounded bg-gray-500/10 dark:border-gray-700"
+                :title="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
+                :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
+                @click="openEvent(event)"
               >
-              <span
-                v-else
-                class="h-full w-full flex items-center justify-center text-[10px] text-gray-500 dark:text-gray-400"
-              >
-                {{ event.status === 'recording' ? 'REC' : 'No preview' }}
-              </span>
-            </button>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex flex-wrap items-baseline gap-2">
-                  <span class="font-medium">{{ event.type === 'video' ? 'Video clip' : event.type }}</span>
-                  <span class="text-gray-500 font-mono dark:text-gray-400">{{ formatTime(event.startedAt) }}</span>
-                </div>
-                <button
-                  type="button"
-                  class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
-                  :disabled="event.status === 'recording' || deletingIds[event.clipId]"
-                  :title="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
-                  :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
-                  @click="deleteEvent(event)"
+                <img
+                  v-if="hasThumb(event)"
+                  :src="event.thumbnailUrl || undefined"
+                  alt="Clip preview"
+                  class="block h-full w-full object-cover"
+                  loading="lazy"
+                  @error="onThumbError(event.clipId)"
                 >
-                  <span class="i-carbon-trash-can block text-sm" />
-                </button>
-              </div>
-              <div class="mt-0.5 text-gray-500 dark:text-gray-400">
-                {{ formatDuration(event.durationMs) }} · {{ event.sourceLabel }}
-                <span v-if="event.status === 'recording'"> · recording…</span>
+                <span
+                  v-else
+                  class="h-full w-full flex items-center justify-center text-[10px] text-gray-500 dark:text-gray-400"
+                >
+                  {{ event.status === 'recording' ? 'REC' : 'No preview' }}
+                </span>
+              </button>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex flex-wrap items-baseline gap-2">
+                    <span class="font-medium">{{ event.type === 'video' ? 'Video clip' : event.type }}</span>
+                    <span class="text-gray-500 font-mono dark:text-gray-400">{{ formatTime(event.startedAt) }}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
+                    :disabled="event.status === 'recording' || deletingIds[event.clipId]"
+                    :title="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
+                    :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
+                    @click="deleteEvent(event)"
+                  >
+                    <span class="i-carbon-trash-can block text-sm" />
+                  </button>
+                </div>
+                <div class="mt-0.5 text-gray-500 dark:text-gray-400">
+                  {{ formatDuration(event.durationMs) }} · {{ event.sourceLabel }}
+                  <span v-if="event.status === 'recording'"> · recording…</span>
+                </div>
               </div>
             </div>
-          </div>
-        </li>
-      </ol>
+          </li>
+        </ol>
 
-      <div class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
-        <button
-          type="button"
-          class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 rounded px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
-          @click="openPeriodDialog"
-        >
-          <span class="i-carbon-trash-can block text-sm" />
-          Delete for period…
-        </button>
+        <div class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
+          <button
+            type="button"
+            class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 rounded px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+            @click="openPeriodDialog"
+          >
+            <span class="i-carbon-trash-can block text-sm" />
+            Delete for period…
+          </button>
+        </div>
       </div>
     </section>
 
@@ -898,6 +914,10 @@ onBeforeUnmount(() => {
 
 .cal-cell-dim {
   opacity: 0.35;
+}
+
+.cal-cell-future {
+  cursor: default;
 }
 
 .cal-cell:focus-visible {
