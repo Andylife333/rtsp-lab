@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.16.0'
+export const APP_VERSION = '1.16.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.16.1',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Production port is now unambiguous: the Docker Compose fallback ports were changed to production values (3010 for the app, 8091 for sqlite-web), so running docker compose up -d --build without --env-file .env.production no longer starts on 3000. Dev still uses --env-file .env.development (3000 / 8090). The standalone server default port (node server/index.mjs without env) is also 3010 now.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.16.0',
     date: '2026-12-24',

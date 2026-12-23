@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.16.1] - 2026-12-24
+
+### Fixed
+
+- Production port is now unambiguous: the Docker Compose fallback ports were changed to production values (`3010` for the app, `8091` for sqlite-web), so running `docker compose up -d --build` without `--env-file .env.production` no longer starts on `3000`. Dev still uses `--env-file .env.development` (`3000` / `8090`). The standalone server default port (`node server/index.mjs` without env) is also `3010` now.
+
 ## [1.16.0] - 2026-12-24
 
 ### Added
@@ -388,6 +394,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.16.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.16.1
 [1.16.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.16.0
 [1.15.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.4
 [1.15.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.3
