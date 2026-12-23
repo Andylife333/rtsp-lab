@@ -26,10 +26,12 @@ export const DEFAULT_CLIP_THRESHOLD = 60
 export const DEFAULT_CLIP_RELEASE_THRESHOLD = 40
 export const DEFAULT_CLIP_HOLD_SEC = 5
 export const DEFAULT_CLIP_MIN_SEC = 3
+export const DEFAULT_CLIP_PRE_ROLL_SEC = 5
 export const DEFAULT_CLIP_RETENTION_DAYS = 30
 export const DEFAULT_CLIP_STORAGE_LIMIT_GB = 30
 export const MAX_CLIP_HOLD_SEC = 120
 export const MAX_CLIP_MIN_SEC = 60
+export const MAX_CLIP_PRE_ROLL_SEC = 20
 export const MAX_CLIP_RETENTION_DAYS = 365
 export const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 
@@ -92,6 +94,8 @@ export interface StorageData {
   clipHoldSec: number
   /** Clips shorter than this many seconds are discarded */
   clipMinSec: number
+  /** Seconds of pre-roll kept before the trigger (from the in-RAM ring buffer) */
+  clipPreRollSec: number
   /** Days to keep clip files */
   clipRetentionDays: number
   /** Total clip storage limit in GB; oldest clips are removed first */
@@ -109,6 +113,7 @@ export function createEmptyStorage(): StorageData {
     clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
     clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
     clipMinSec: DEFAULT_CLIP_MIN_SEC,
+    clipPreRollSec: DEFAULT_CLIP_PRE_ROLL_SEC,
     clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
     clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
   }
@@ -157,6 +162,7 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
     'clipReleaseThreshold',
     'clipHoldSec',
     'clipMinSec',
+    'clipPreRollSec',
     'clipRetentionDays',
     'clipStorageLimitGb',
   ] as const
@@ -188,6 +194,9 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
       clipMinSec: typeof raw.clipMinSec === 'number'
         ? clampInt(raw.clipMinSec, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC)
         : DEFAULT_CLIP_MIN_SEC,
+      clipPreRollSec: typeof raw.clipPreRollSec === 'number'
+        ? clampInt(raw.clipPreRollSec, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC)
+        : DEFAULT_CLIP_PRE_ROLL_SEC,
       clipRetentionDays: typeof raw.clipRetentionDays === 'number'
         ? clampInt(raw.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS)
         : DEFAULT_CLIP_RETENTION_DAYS,
@@ -248,6 +257,7 @@ export const useStorageStore = defineStore('storage', () => {
       clipReleaseThreshold: clampReleaseThreshold(next.clipReleaseThreshold, clipThreshold),
       clipHoldSec: clampInt(next.clipHoldSec, DEFAULT_CLIP_HOLD_SEC, 0, MAX_CLIP_HOLD_SEC),
       clipMinSec: clampInt(next.clipMinSec, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC),
+      clipPreRollSec: clampInt(next.clipPreRollSec, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC),
       clipRetentionDays: clampInt(next.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
       clipStorageLimitGb: clampInt(next.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
     }
@@ -290,6 +300,10 @@ export const useStorageStore = defineStore('storage', () => {
     data.value.clipMinSec = clampInt(value, DEFAULT_CLIP_MIN_SEC, 0, MAX_CLIP_MIN_SEC)
   }
 
+  function setClipPreRollSec(value: number) {
+    data.value.clipPreRollSec = clampInt(value, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC)
+  }
+
   function setClipRetentionDays(value: number) {
     data.value.clipRetentionDays = clampInt(value, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS)
   }
@@ -311,6 +325,7 @@ export const useStorageStore = defineStore('storage', () => {
     setClipReleaseThreshold,
     setClipHoldSec,
     setClipMinSec,
+    setClipPreRollSec,
     setClipRetentionDays,
     setClipStorageLimitGb,
   }

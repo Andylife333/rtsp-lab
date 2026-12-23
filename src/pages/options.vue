@@ -2,6 +2,7 @@
 import {
   DEFAULT_CLIP_HOLD_SEC,
   DEFAULT_CLIP_MIN_SEC,
+  DEFAULT_CLIP_PRE_ROLL_SEC,
   DEFAULT_CLIP_RELEASE_THRESHOLD,
   DEFAULT_CLIP_RETENTION_DAYS,
   DEFAULT_CLIP_STORAGE_LIMIT_GB,
@@ -10,6 +11,7 @@ import {
   DEFAULT_SOUND_THRESHOLD,
   MAX_CLIP_HOLD_SEC,
   MAX_CLIP_MIN_SEC,
+  MAX_CLIP_PRE_ROLL_SEC,
   MAX_CLIP_RETENTION_DAYS,
   MAX_CLIP_STORAGE_LIMIT_GB,
   MAX_SENSITIVITY,
@@ -33,6 +35,7 @@ const draft = reactive({
   clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
   clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
   clipMinSec: DEFAULT_CLIP_MIN_SEC,
+  clipPreRollSec: DEFAULT_CLIP_PRE_ROLL_SEC,
   clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
   clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
 })
@@ -44,6 +47,7 @@ function readDraft() {
   draft.clipReleaseThreshold = store.data.clipReleaseThreshold
   draft.clipHoldSec = store.data.clipHoldSec
   draft.clipMinSec = store.data.clipMinSec
+  draft.clipPreRollSec = store.data.clipPreRollSec
   draft.clipRetentionDays = store.data.clipRetentionDays
   draft.clipStorageLimitGb = store.data.clipStorageLimitGb
 }
@@ -55,6 +59,7 @@ const hasChanges = computed(() =>
   || draft.clipReleaseThreshold !== store.data.clipReleaseThreshold
   || draft.clipHoldSec !== store.data.clipHoldSec
   || draft.clipMinSec !== store.data.clipMinSec
+  || draft.clipPreRollSec !== store.data.clipPreRollSec
   || draft.clipRetentionDays !== store.data.clipRetentionDays
   || draft.clipStorageLimitGb !== store.data.clipStorageLimitGb,
 )
@@ -110,6 +115,13 @@ const clipMinSec = computed({
   },
 })
 
+const clipPreRollSec = computed({
+  get: () => draft.clipPreRollSec,
+  set: (value: number | string) => {
+    draft.clipPreRollSec = clampDraft(value, 0, MAX_CLIP_PRE_ROLL_SEC)
+  },
+})
+
 const clipRetentionDays = computed({
   get: () => draft.clipRetentionDays,
   set: (value: number | string) => {
@@ -150,6 +162,10 @@ function resetClipMinSec() {
   draft.clipMinSec = DEFAULT_CLIP_MIN_SEC
 }
 
+function resetClipPreRollSec() {
+  draft.clipPreRollSec = DEFAULT_CLIP_PRE_ROLL_SEC
+}
+
 function resetClipRetentionDays() {
   draft.clipRetentionDays = DEFAULT_CLIP_RETENTION_DAYS
 }
@@ -167,6 +183,7 @@ function saveOptions() {
     clipReleaseThreshold: draft.clipReleaseThreshold,
     clipHoldSec: draft.clipHoldSec,
     clipMinSec: draft.clipMinSec,
+    clipPreRollSec: draft.clipPreRollSec,
     clipRetentionDays: draft.clipRetentionDays,
     clipStorageLimitGb: draft.clipStorageLimitGb,
   })
@@ -181,6 +198,7 @@ watch(
     store.data.clipReleaseThreshold,
     store.data.clipHoldSec,
     store.data.clipMinSec,
+    store.data.clipPreRollSec,
     store.data.clipRetentionDays,
     store.data.clipStorageLimitGb,
   ],
@@ -394,6 +412,45 @@ onMounted(() => {
         @click="resetClipHoldSec"
       >
         Reset to default ({{ DEFAULT_CLIP_HOLD_SEC }} s)
+      </button>
+    </section>
+
+    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <label for="clip-pre-roll-sec" class="font-medium">
+          Pre-roll before trigger
+        </label>
+        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipPreRollSec }} s</span>
+      </div>
+
+      <input
+        id="clip-pre-roll-sec"
+        v-model="clipPreRollSec"
+        type="range"
+        min="0"
+        :max="MAX_CLIP_PRE_ROLL_SEC"
+        step="1"
+        class="mt-3 w-full cursor-pointer accent-teal-600"
+      >
+
+      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+        <span>0 s — start at the trigger</span>
+        <span>{{ MAX_CLIP_PRE_ROLL_SEC }} s (in-RAM buffer)</span>
+      </div>
+
+      <p class="mt-3 text-gray-600 dark:text-gray-300">
+        The relay continuously keeps the last 20 seconds of the stream in RAM (as 2-second segments in tmpfs).
+        When recording starts, this many seconds before the trigger are included in the saved clip so the beginning
+        of the motion is not cut off. Saved as
+        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipPreRollSec</code>.
+      </p>
+
+      <button
+        type="button"
+        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
+        @click="resetClipPreRollSec"
+      >
+        Reset to default ({{ DEFAULT_CLIP_PRE_ROLL_SEC }} s)
       </button>
     </section>
 

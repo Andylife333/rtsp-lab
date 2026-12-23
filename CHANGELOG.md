@@ -4,6 +4,15 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.13.0] - 2026-12-23
+
+### Added
+
+- **In-RAM ring buffer for clips**: each monitored source now has a continuous low-latency ffmpeg recorder writing 2-second H.264/AAC MPEG-TS segments (crop/audio settings applied) into a tmpfs directory (`CLIP_RING_DIR`, default `/dev/shm/rtsp-lab-clips`; `shm_size: 256m` in Compose). Node keeps the last ~20 seconds of segments in RAM and deletes older ones, so no continuous disk writes happen.
+- **Pre-roll before trigger** (`clipPreRollSec`, 0–20 s, default 5 s) added to Options/JSON: when motion reaches `clipThreshold`, the event includes the last N seconds of pre-roll from the ring, plus live motion and `clipHoldSec` after the drop. The clip starts before the trigger, so the beginning of motion is no longer cut off.
+- On stop, the collected in-RAM segments are concatenated to a final MP4 in `DATA_DIR/clips/` (thumbnails, SQLite events, retention/storage limit unchanged); clips without follow-up motion are discarded and their segments simply expire from the ring. Ring directories are cleaned when the stream is stopped/deleted and on startup.
+- `shm_size: 256m` in `docker-compose.yml` and `CLIP_RING_DIR` env override for the RAM ring buffer.
+
 ## [1.12.0] - 2026-12-23
 
 ### Changed
@@ -323,6 +332,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.13.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.13.0
 [1.12.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.12.0
 [1.11.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.0

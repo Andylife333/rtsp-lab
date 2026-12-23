@@ -6,6 +6,8 @@ services:
     image: rtsp-lab:latest
     container_name: rtsp-lab
     restart: unless-stopped
+    # In-RAM ring buffer for the last ~20 s of each source (tmpfs at /dev/shm/rtsp-lab-clips)
+    shm_size: 256m
     ports:
       - '${APP_PORT:-3000}:3000'
     environment:
@@ -22,6 +24,7 @@ services:
       # MAX_STREAMS: 6
       # MONITOR_MAX_STREAMS: 8
       # ACTIVITY_RETENTION_DAYS: 30
+      # CLIP_RING_DIR: /dev/shm/rtsp-lab-clips
     extra_hosts:
       # RTSP sources on the host itself are reachable from the container as rtsp://host.docker.internal:8554/...
       - 'host.docker.internal:host-gateway'

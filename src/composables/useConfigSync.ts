@@ -30,6 +30,7 @@ export function useConfigSync() {
       clipReleaseThreshold: store.data.clipReleaseThreshold,
       clipHoldSec: store.data.clipHoldSec,
       clipMinSec: store.data.clipMinSec,
+      clipPreRollSec: store.data.clipPreRollSec,
       clipRetentionDays: store.data.clipRetentionDays,
       clipStorageLimitGb: store.data.clipStorageLimitGb,
     })
