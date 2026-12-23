@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.15.3] - 2026-12-23
+
+### Added
+
+- History block now shows **all streams combined by default** and clearly reports it with the hint `Showing all streams combined (N streams)`.
+- Stream filter dropdown `All streams ▾` in the same style as `Calendar YYYY ▾`, placed right after it; it filters the calendar, events and Delete-for-period action by a specific stream (labels use stream `title` or `Stream #N`). Period deletion confirmation text now reflects the selected filter (specific stream or all streams).
+
 ## [1.15.2] - 2026-12-23
 
 ### Changed
@@ -365,6 +372,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.15.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.3
 [1.15.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.2
 [1.15.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.1
 [1.15.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.0

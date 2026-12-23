@@ -3,10 +3,6 @@ defineOptions({
   name: 'HistoryTimeline',
 })
 
-const props = defineProps<{
-  source: string
-}>()
-
 interface CalendarDay {
   date: string
   clipCount: number
@@ -51,6 +47,8 @@ const todayKey = ref(localDateKey(nowDate))
 const selectedYear = ref(nowDate.getFullYear())
 const selectedDateKey = ref(todayKey.value)
 const yearMenuOpen = ref(false)
+const streamMenuOpen = ref(false)
+const filterKey = ref('')
 const calendarDays = ref<Record<string, CalendarDay>>({})
 const calendarRetentionDays = ref(30)
 const calendarError = ref('')
@@ -69,6 +67,7 @@ const periodToKey = ref('')
 const calendarSectionEl = ref<HTMLElement | null>(null)
 const calendarWrapEl = ref<HTMLElement | null>(null)
 const yearDropdownEl = ref<HTMLElement | null>(null)
+const streamDropdownEl = ref<HTMLElement | null>(null)
 const calendarAvailableWidth = ref(0)
 
 let calendarRequest = 0
@@ -131,7 +130,29 @@ function formatDuration(ms: number) {
   return `${seconds} s`
 }
 
-const sourceKey = computed(() => props.source.trim())
+const streamOptions = computed(() => {
+  const seen = new Set<string>()
+  const options: Array<{ value: string, source: string, label: string }> = []
+  store.data.streams.forEach((stream, index) => {
+    const source = stream.source.trim()
+    if (!source || seen.has(source))
+      return
+    seen.add(source)
+    options.push({
+      value: String(index),
+      source,
+      label: stream.title?.trim() || `Stream #${index + 1}`,
+    })
+  })
+  return options
+})
+
+const filterSource = computed(() => streamOptions.value.find(option => option.value === filterKey.value)?.source ?? '')
+const filterLabel = computed(() => {
+  if (!filterSource.value)
+    return 'All streams'
+  return streamOptions.value.find(option => option.value === filterKey.value)?.label || 'Stream'
+})
 const selectedDayStart = computed(() => dateKeyToMs(selectedDateKey.value))
 const selectedDayEnd = computed(() => nextDateKeyMs(selectedDateKey.value))
 
@@ -290,6 +311,7 @@ function onCalendarCellLeave() {
 function selectDay(cell: CalendarCell) {
   calendarHover.value = null
   yearMenuOpen.value = false
+  streamMenuOpen.value = false
   if (isFutureCell(cell) || cell.key === selectedDateKey.value)
     return
   selectedDateKey.value = cell.key
@@ -297,10 +319,25 @@ function selectDay(cell: CalendarCell) {
 
 function toggleYearMenu() {
   yearMenuOpen.value = !yearMenuOpen.value
+  streamMenuOpen.value = false
+}
+
+function toggleStreamMenu() {
+  streamMenuOpen.value = !streamMenuOpen.value
+  yearMenuOpen.value = false
+}
+
+function setFilter(value: string) {
+  streamMenuOpen.value = false
+  if (filterKey.value === value)
+    return
+  calendarHover.value = null
+  filterKey.value = value
 }
 
 function setYear(year: number) {
   yearMenuOpen.value = false
+  streamMenuOpen.value = false
   if (year === selectedYear.value)
     return
   calendarHover.value = null
@@ -312,16 +349,18 @@ function setYear(year: number) {
 }
 
 function onDocumentClick(event: MouseEvent) {
-  if (!yearMenuOpen.value)
-    return
   const target = event.target as Node | null
-  if (target && !yearDropdownEl.value?.contains(target))
+  if (!target)
+    return
+  if (yearMenuOpen.value && !yearDropdownEl.value?.contains(target))
     yearMenuOpen.value = false
+  if (streamMenuOpen.value && !streamDropdownEl.value?.contains(target))
+    streamMenuOpen.value = false
 }
 
 async function fetchCalendar() {
   const my = ++calendarRequest
-  const source = sourceKey.value
+  const source = filterSource.value
   const year = selectedYear.value
   const from = new Date(year, 0, 1).getTime()
   const to = new Date(year + 1, 0, 1).getTime()
@@ -361,7 +400,7 @@ async function fetchCalendar() {
 
 async function fetchEvents() {
   const my = ++eventsRequest
-  const source = sourceKey.value
+  const source = filterSource.value
   const from = selectedDayStart.value
   const to = selectedDayEnd.value
   try {
@@ -460,7 +499,7 @@ async function confirmPeriodDelete() {
     const res = await fetch('/api/clips/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: sourceKey.value || undefined, from, to }),
+      body: JSON.stringify({ source: filterSource.value || undefined, from, to }),
     })
     if (!res.ok) {
       const data = await res.json().catch(() => null)
@@ -497,13 +536,18 @@ function hasThumb(event: ClipEvent) {
   return Boolean(event.thumbnailUrl) && !thumbFailed.value[event.clipId]
 }
 
-watch([sourceKey, selectedYear], () => {
+watch(streamOptions, (options) => {
+  if (filterKey.value && !options.some(option => option.value === filterKey.value))
+    filterKey.value = ''
+})
+
+watch([filterSource, selectedYear], () => {
   calendarDays.value = {}
   calendarHover.value = null
   fetchCalendar()
 })
 
-watch([sourceKey, selectedDateKey], () => {
+watch([filterSource, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
   fetchEvents()
@@ -544,37 +588,85 @@ onBeforeUnmount(() => {
   <div class="mt-3 text-xs">
     <section ref="calendarSectionEl" class="relative border border-gray-200 rounded p-3 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div ref="yearDropdownEl" class="relative">
-          <button
-            type="button"
-            class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
-            :aria-expanded="yearMenuOpen"
-            aria-haspopup="listbox"
-            @click="toggleYearMenu"
-          >
-            Calendar {{ selectedYear }}
-            <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
-          </button>
-          <div
-            v-if="yearMenuOpen"
-            class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 rounded bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
-            role="listbox"
-            aria-label="Year"
-          >
+        <div class="flex flex-wrap items-center gap-1">
+          <div ref="yearDropdownEl" class="relative">
             <button
-              v-for="year in yearOptions"
-              :key="year"
               type="button"
-              role="option"
-              class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
-              :class="year === selectedYear
-                ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
-                : 'hover:bg-gray-500/10'"
-              :aria-selected="year === selectedYear"
-              @click="setYear(year)"
+              class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
+              :aria-expanded="yearMenuOpen"
+              aria-haspopup="listbox"
+              @click="toggleYearMenu"
             >
-              {{ year }}
+              Calendar {{ selectedYear }}
+              <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
             </button>
+            <div
+              v-if="yearMenuOpen"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 rounded bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              role="listbox"
+              aria-label="Year"
+            >
+              <button
+                v-for="year in yearOptions"
+                :key="year"
+                type="button"
+                role="option"
+                class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
+                :class="year === selectedYear
+                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
+                  : 'hover:bg-gray-500/10'"
+                :aria-selected="year === selectedYear"
+                @click="setYear(year)"
+              >
+                {{ year }}
+              </button>
+            </div>
+          </div>
+
+          <div ref="streamDropdownEl" class="relative">
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
+              :aria-expanded="streamMenuOpen"
+              aria-haspopup="listbox"
+              @click="toggleStreamMenu"
+            >
+              {{ filterLabel }}
+              <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
+            </button>
+            <div
+              v-if="streamMenuOpen"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 rounded bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              role="listbox"
+              aria-label="Stream filter"
+            >
+              <button
+                type="button"
+                role="option"
+                class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
+                :class="!filterSource
+                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
+                  : 'hover:bg-gray-500/10'"
+                :aria-selected="!filterSource"
+                @click="setFilter('')"
+              >
+                All streams
+              </button>
+              <button
+                v-for="option in streamOptions"
+                :key="option.value"
+                type="button"
+                role="option"
+                class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
+                :class="option.value === filterKey
+                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
+                  : 'hover:bg-gray-500/10'"
+                :aria-selected="option.value === filterKey"
+                @click="setFilter(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -590,6 +682,10 @@ onBeforeUnmount(() => {
           more
         </span>
       </div>
+
+      <p v-if="!filterSource" class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+        Showing all streams combined ({{ streamOptions.length }} stream{{ streamOptions.length === 1 ? '' : 's' }})
+      </p>
 
       <p v-if="calendarError" class="mt-2 text-red-600 dark:text-red-400">
         Failed to load calendar: {{ calendarError }}
@@ -803,7 +899,7 @@ onBeforeUnmount(() => {
 
           <div v-if="!periodConfirm" class="p-4">
             <p class="text-gray-600 dark:text-gray-300">
-              Choose the date range to delete clips for the current stream:
+              Choose the date range to delete clips for {{ filterSource ? filterLabel : 'all streams' }}:
             </p>
             <div class="mt-3 flex flex-wrap gap-3">
               <label class="min-w-0 flex-1">
@@ -846,7 +942,7 @@ onBeforeUnmount(() => {
 
           <div v-else class="p-4">
             <p class="text-gray-700 dark:text-gray-200">
-              Delete all clips for the current stream from
+              Delete all clips for {{ filterSource ? filterLabel : 'all streams' }} from
               <span class="font-mono">{{ formatDateLong(periodFromKey) }}</span>
               to
               <span class="font-mono">{{ formatDateLong(periodToKey) }}</span>?

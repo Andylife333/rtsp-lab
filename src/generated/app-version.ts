@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.15.2'
+export const APP_VERSION = '1.15.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.15.3',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'History block now shows all streams combined by default and clearly reports it with the hint Showing all streams combined (N streams).',
+          'Stream filter dropdown All streams ▾ in the same style as Calendar YYYY ▾, placed right after it; it filters the calendar, events and Delete-for-period action by a specific stream (labels use stream title or Stream #N). Period deletion confirmation text now reflects the selected filter (specific stream or all streams).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.15.2',
     date: '2026-12-23',
