@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.11.1] - 2026-12-23
+
+### Fixed
+
+- Empty clips from transient one-second spikes: a clip is now discarded when, after recording starts, video activity never reaches 0.5% (no follow-up motion). This removes "empty" clips consisting only of the hold tail after a single short spike, while clips with real follow-up movement are kept.
+
 ## [1.11.0] - 2026-12-23
 
 ### Added
@@ -311,6 +317,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.11.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.11.0
 [1.10.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.3
 [1.10.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.10.2

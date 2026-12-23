@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.11.0'
+export const APP_VERSION = '1.11.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.11.1',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Empty clips from transient one-second spikes: a clip is now discarded when, after recording starts, video activity never reaches 0.5% (no follow-up motion). This removes "empty" clips consisting only of the hold tail after a single short spike, while clips with real follow-up movement are kept.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.11.0',
     date: '2026-12-23',

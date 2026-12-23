@@ -54,6 +54,7 @@ const MAX_CLIP_MIN_SEC = 60
 const MAX_CLIP_RETENTION_DAYS = 365
 const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 const CLIP_RETRY_COOLDOWN_MS = 10_000
+const CLIP_FOLLOWUP_MIN_ACTIVITY = 0.5
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
@@ -847,6 +848,8 @@ function handleClipActivity(monitor, score) {
       startClipRecording(monitor)
     return
   }
+  if (score > rec.maxActivity)
+    rec.maxActivity = score
   if (rec.stopRequested)
     return
   const now = Date.now()
@@ -907,6 +910,7 @@ function startClipRecording(monitor) {
     endedAt: null,
     stopRequested: false,
     holdStart: null,
+    maxActivity: 0,
     proc,
     stderr: [],
     finalized: false,
@@ -1061,7 +1065,8 @@ async function finalizeClip(monitor, rec) {
       }
       catch {}
       const durationMs = Math.max(0, endedAt - rec.startedAt)
-      const keep = sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000
+      const hasFollowupMotion = rec.maxActivity >= CLIP_FOLLOWUP_MIN_ACTIVITY
+      const keep = sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000 && hasFollowupMotion
       const thumbFilename = clipThumbFilename(rec.filePath)
       if (keep) {
         let thumbPath = null
