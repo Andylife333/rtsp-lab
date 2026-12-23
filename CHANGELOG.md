@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.15.2] - 2026-12-23
+
+### Changed
+
+- Main slide: the **Play** button moved from the video placeholder into the slide caption next to the audio icon; while connecting/playing the same place shows a **Stop** button.
+- Calendar: hovering a clickable day cell brightens it slightly (`filter: brightness(1.35)`).
+- Stats: renamed "Metadata" to **Database data**; clarified the disk section as **Disk (host filesystem)** with a note that it reflects the whole host disk/filesystem where the data volume lives (OS, Docker, other data), not just rtsp-lab.
+
 ## [1.15.1] - 2026-12-23
 
 ### Fixed
@@ -357,6 +365,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.15.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.2
 [1.15.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.1
 [1.15.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.0
 [1.14.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.14.0

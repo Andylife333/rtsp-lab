@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.15.1'
+export const APP_VERSION = '1.15.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.15.2',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Main slide: the Play button moved from the video placeholder into the slide caption next to the audio icon; while connecting/playing the same place shows a Stop button.',
+          'Calendar: hovering a clickable day cell brightens it slightly (filter: brightness(1.35)).',
+          'Stats: renamed "Metadata" to Database data; clarified the disk section as Disk (host filesystem) with a note that it reflects the whole host disk/filesystem where the data volume lives (OS, Docker, other data), not just rtsp-lab.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.15.1',
     date: '2026-12-23',

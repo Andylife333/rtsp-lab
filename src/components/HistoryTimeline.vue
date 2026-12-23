@@ -916,6 +916,14 @@ onBeforeUnmount(() => {
   opacity: 0.35;
 }
 
+.cal-cell {
+  transition: filter 0.12s ease;
+}
+
+.cal-cell:not(.cal-cell-future):hover {
+  filter: brightness(1.35);
+}
+
 .cal-cell-future {
   cursor: default;
 }

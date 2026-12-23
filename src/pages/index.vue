@@ -65,6 +65,11 @@ function playCurrent() {
   start(item.source, item.quality ?? '', item.audio === 'off' ? 'off' : 'on')
 }
 
+function stopPlayback() {
+  stop()
+  error.value = ''
+}
+
 function resetPlayback() {
   stop()
   error.value = ''
@@ -160,17 +165,8 @@ onBeforeUnmount(() => {
                 <div v-if="loading" class="py-24 text-center text-sm text-gray-200">
                   Connecting to stream…
                 </div>
-                <div v-else-if="error" class="flex flex-col items-center gap-3 px-6 py-16 text-center text-sm text-red-400">
-                  <div>{{ error }}</div>
-                  <button
-                    type="button"
-                    class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium hover:bg-teal-700"
-                    aria-label="Play"
-                    title="Play"
-                    @click="playCurrent"
-                  >
-                    ▶︎ Play
-                  </button>
+                <div v-else-if="error" class="px-6 py-16 text-center text-sm text-red-400">
+                  {{ error }}
                 </div>
                 <video
                   v-else-if="stream"
@@ -181,17 +177,8 @@ onBeforeUnmount(() => {
                   autoplay
                   playsinline
                 />
-                <div v-else class="flex flex-col items-center justify-center gap-3 py-24 text-sm text-gray-300">
-                  <div>Stream is not running</div>
-                  <button
-                    type="button"
-                    class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium hover:bg-teal-700"
-                    aria-label="Play"
-                    title="Play"
-                    @click="playCurrent"
-                  >
-                    ▶︎ Play
-                  </button>
+                <div v-else class="py-24 text-center text-sm text-gray-300">
+                  Stream is not running
                 </div>
               </template>
             </div>
@@ -209,6 +196,26 @@ onBeforeUnmount(() => {
                 :aria-label="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
                 :title="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
               >{{ item.audio === 'off' ? '🔇' : '🔈' }}</span>
+              <button
+                v-if="index === current && (stream || loading)"
+                type="button"
+                class="shrink-0 cursor-pointer rounded bg-red-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-red-700"
+                aria-label="Stop"
+                title="Stop"
+                @click="stopPlayback"
+              >
+                ⏹︎ Stop
+              </button>
+              <button
+                v-else-if="index === current"
+                type="button"
+                class="shrink-0 cursor-pointer rounded bg-teal-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-teal-700"
+                aria-label="Play"
+                title="Play"
+                @click="playCurrent"
+              >
+                ▶︎ Play
+              </button>
             </div>
           </div>
         </div>

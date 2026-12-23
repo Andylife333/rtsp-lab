@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
     </div>
 
     <p class="mt-1 text-gray-500 dark:text-gray-400">
-      Local storage on the server: disk space, SQLite metadata and recorded clips.
+      Local storage on the server: host filesystem disk space, SQLite database data and recorded clips.
     </p>
 
     <p v-if="error" class="mt-4 rounded bg-red-500/10 px-3 py-2 text-red-600 dark:text-red-400">
@@ -122,8 +122,12 @@ onBeforeUnmount(() => {
     <template v-if="stats">
       <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
         <h2 class="font-medium">
-          Disk
+          Disk (host filesystem)
         </h2>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Free/used/total space of the filesystem where the data volume lives. It covers the whole host disk
+          (OS, Docker images/containers and other data), not only rtsp-lab.
+        </p>
         <dl class="mt-3 space-y-1">
           <div class="flex items-baseline justify-between gap-2">
             <dt class="text-gray-600 dark:text-gray-300">
@@ -160,10 +164,10 @@ onBeforeUnmount(() => {
 
       <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
         <h2 class="font-medium">
-          Metadata
+          Database data
         </h2>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          SQLite database (activity.db, WAL and shared memory files)
+          SQLite database files (activity.db, WAL and shared memory) and row counts
         </p>
         <dl class="mt-3 space-y-1">
           <div class="flex items-baseline justify-between gap-2">
