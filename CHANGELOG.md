@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.15.1] - 2026-12-23
+
+### Fixed
+
+- **"Operation not permitted" on cameras with a strict RTSP session limit**: the in-RAM ring recorder no longer opens a separate second RTSP connection — encoded 2-second segments are now produced as an additional output of the same monitor ffmpeg process (one RTSP session for monitoring + ring). In addition, starting a live HLS stream (`Play`) now pauses the monitor/ring for that source (finalizing any active event and releasing the camera session) and resumes it ~0.5 s after playback stops, so single-session cameras can be viewed too. The Activity timeline shows `Paused while viewing` during playback. Note: if the vendor app (icSee) is simultaneously streaming from the same camera, the camera may still refuse another session — close it while watching in the browser.
+
 ## [1.15.0] - 2026-12-23
 
 ### Added
@@ -351,6 +357,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.15.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.1
 [1.15.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.0
 [1.14.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.14.0
 [1.13.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.13.0

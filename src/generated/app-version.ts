@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.15.0'
+export const APP_VERSION = '1.15.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.15.1',
+    date: '2026-12-23',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          '"Operation not permitted" on cameras with a strict RTSP session limit: the in-RAM ring recorder no longer opens a separate second RTSP connection — encoded 2-second segments are now produced as an additional output of the same monitor ffmpeg process (one RTSP session for monitoring + ring). In addition, starting a live HLS stream (Play) now pauses the monitor/ring for that source (finalizing any active event and releasing the camera session) and resumes it ~0.5 s after playback stops, so single-session cameras can be viewed too. The Activity timeline shows Paused while viewing during playback. Note: if the vendor app (icSee) is simultaneously streaming from the same camera, the camera may still refuse another session — close it while watching in the browser.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.15.0',
     date: '2026-12-23',

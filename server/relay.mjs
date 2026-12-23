@@ -449,26 +449,38 @@ async function startStream(rawUrl, rawQuality, rawAudio) {
   if (streams.size >= MAX_STREAMS)
     throw new RelayError(429, 'Maximum number of concurrent streams reached')
 
-  let attempt = 0
-  while (attempt < STREAM_START_ATTEMPTS) {
-    attempt++
-    try {
-      return await startStreamAttempt(url, quality, rawAudio)
+  const pauseHolder = randomBytes(8).toString('hex')
+  await pauseMonitorForSource(url, pauseHolder)
+  try {
+    let attempt = 0
+    while (attempt < STREAM_START_ATTEMPTS) {
+      attempt++
+      try {
+        return await startStreamAttempt(url, quality, rawAudio, pauseHolder)
+      }
+      catch (err) {
+        if (attempt >= STREAM_START_ATTEMPTS || !(err instanceof RelayError) || !isRetryableRtspError(err.message))
+          throw err
+        await delay(STREAM_RETRY_DELAY_MS * attempt)
+        if (streams.size >= MAX_STREAMS)
+          throw new RelayError(429, 'Maximum number of concurrent streams reached')
+      }
     }
-    catch (err) {
-      if (attempt >= STREAM_START_ATTEMPTS || !(err instanceof RelayError) || !isRetryableRtspError(err.message))
-        throw err
-      await delay(STREAM_RETRY_DELAY_MS * attempt)
-      if (streams.size >= MAX_STREAMS)
-        throw new RelayError(429, 'Maximum number of concurrent streams reached')
-    }
+    throw new RelayError(500, 'Failed to start stream')
   }
-  throw new RelayError(500, 'Failed to start stream')
+  catch (err) {
+    resumeMonitorForSource(url, pauseHolder)
+    throw err
+  }
 }
 
-async function startStreamAttempt(url, quality, rawAudio) {
+async function startStreamAttempt(url, quality, rawAudio, pauseHolder) {
   const id = randomBytes(8).toString('hex')
   const dir = path.join(BASE_DIR, id)
+  return startStreamAttemptInner(id, dir, url, quality, rawAudio, pauseHolder)
+}
+
+async function startStreamAttemptInner(id, dir, url, quality, rawAudio, pauseHolder) {
   await mkdir(dir, { recursive: true })
 
   const probe = await runProbe(url)
@@ -492,6 +504,7 @@ async function startStreamAttempt(url, quality, rawAudio) {
     id,
     url,
     dir,
+    pauseHolder,
     status: 'starting',
     error: null,
     exited: false,
@@ -646,6 +659,8 @@ async function stopStream(id) {
     clearInterval(stream.idleTimer)
   await killProcessAndWait(stream.proc)
   await rm(stream.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {})
+  if (stream.status !== 'starting' && stream.pauseHolder)
+    resumeMonitorForSource(stream.url, stream.pauseHolder)
   return true
 }
 
@@ -673,11 +688,11 @@ function sanitizeActivityPoints(raw) {
   return [...bySecond.values()].sort((a, b) => a[0] - b[0])
 }
 
-function buildMonitorArgs(url, hasAudio, crop = null) {
-  const filters = ['format=gray']
+function buildMonitorArgs(url, hasAudio, crop = null, ringDir = null) {
+  const analysisFilters = ['format=gray']
   if (crop)
-    filters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
-  filters.push('fps=1', `scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT}`)
+    analysisFilters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
+  analysisFilters.push('fps=1', `scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT}`)
   const args = [
     '-hide_banner',
     '-loglevel',
@@ -687,13 +702,21 @@ function buildMonitorArgs(url, hasAudio, crop = null) {
     RTSP_TRANSPORT,
     '-timeout',
     '15000000',
+    '-fflags',
+    'nobuffer',
+    '-flags',
+    'low_delay',
+    '-analyzeduration',
+    '1000000',
+    '-probesize',
+    '500000',
     '-i',
     url,
     '-map',
     '0:v:0',
     '-an',
     '-vf',
-    filters.join(','),
+    analysisFilters.join(','),
     '-f',
     'rawvideo',
     '-pix_fmt',
@@ -714,6 +737,62 @@ function buildMonitorArgs(url, hasAudio, crop = null) {
       '-f',
       's16le',
       'pipe:3',
+    )
+  }
+  if (ringDir) {
+    const recordingFilters = []
+    if (crop)
+      recordingFilters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
+    recordingFilters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
+    args.push(
+      '-map',
+      '0:v:0',
+      '-vf',
+      recordingFilters.join(','),
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-tune',
+      'zerolatency',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-force_key_frames',
+      `expr:gte(t,n_forced*${RING_SEGMENT_SECONDS})`,
+    )
+    if (hasAudio) {
+      args.push(
+        '-map',
+        '0:a:0',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '96k',
+        '-ac',
+        '1',
+        '-ar',
+        '44100',
+      )
+    }
+    else {
+      args.push('-an')
+    }
+    args.push(
+      '-flush_packets',
+      '1',
+      '-f',
+      'segment',
+      '-segment_time',
+      String(RING_SEGMENT_SECONDS),
+      '-segment_format',
+      'mpegts',
+      '-reset_timestamps',
+      '1',
+      '-strftime',
+      '1',
+      path.join(ringDir, 'seg-%Y%m%d-%H%M%S.ts'),
     )
   }
   return args
@@ -780,84 +859,6 @@ function onMonitorData(monitor, chunk) {
   }
 }
 
-function buildRingArgs(monitor, ringDir) {
-  const args = [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-nostdin',
-    '-rtsp_transport',
-    RTSP_TRANSPORT,
-    '-timeout',
-    '15000000',
-    '-fflags',
-    'nobuffer',
-    '-flags',
-    'low_delay',
-    '-analyzeduration',
-    '1000000',
-    '-probesize',
-    '500000',
-    '-i',
-    monitor.url,
-    '-map',
-    '0:v:0',
-  ]
-  const filters = []
-  if (monitor.crop)
-    filters.push(`crop=iw*${monitor.crop.w}:ih*${monitor.crop.h}:iw*${monitor.crop.x}:ih*${monitor.crop.y}`)
-  filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
-  args.push(
-    '-vf',
-    filters.join(','),
-    '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
-    '-tune',
-    'zerolatency',
-    '-crf',
-    '28',
-    '-pix_fmt',
-    'yuv420p',
-    '-force_key_frames',
-    `expr:gte(t,n_forced*${RING_SEGMENT_SECONDS})`,
-  )
-  if (monitor.audioEnabled && monitor.hasAudio) {
-    args.push(
-      '-map',
-      '0:a:0',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '96k',
-      '-ac',
-      '1',
-      '-ar',
-      '44100',
-    )
-  }
-  else {
-    args.push('-an')
-  }
-  args.push(
-    '-flush_packets',
-    '1',
-    '-f',
-    'segment',
-    '-segment_time',
-    String(RING_SEGMENT_SECONDS),
-    '-segment_format',
-    'mpegts',
-    '-reset_timestamps',
-    '1',
-    '-strftime',
-    '1',
-    path.join(ringDir, 'seg-%Y%m%d-%H%M%S.ts'),
-  )
-  return args
-}
-
 function parseSegmentStart(filename) {
   const match = /^seg-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.ts$/.exec(filename)
   if (!match)
@@ -872,99 +873,7 @@ function parseSegmentStart(filename) {
   ).getTime()
 }
 
-function scheduleRingRestart(monitor, message) {
-  if (monitor.stopping || monitorsStopping)
-    return
-  console.error('[ring]', sanitize(message || 'ring recorder failed'))
-  if (monitor.ringRestartTimer)
-    clearTimeout(monitor.ringRestartTimer)
-  monitor.ringRestartTimer = setTimeout(() => {
-    monitor.ringRestartTimer = null
-    if (!monitor.stopping && !monitorsStopping && monitor.proc)
-      void startRingRecorder(monitor)
-  }, MONITOR_RETRY_MS)
-  monitor.ringRestartTimer.unref?.()
-}
-
-async function startRingRecorder(monitor) {
-  if (monitor.stopping || monitorsStopping || monitor.ringProc || !monitor.proc)
-    return
-  const ringDir = path.join(CLIP_RING_DIR, `${monitor.key}-${Date.now()}`)
-  try {
-    await mkdir(ringDir, { recursive: true })
-  }
-  catch (err) {
-    console.error('[ring] failed to create ring directory:', err.message)
-    scheduleRingRestart(monitor, err.message)
-    return
-  }
-  if (monitor.stopping || monitorsStopping || monitor.ringProc || !monitor.proc) {
-    await rm(ringDir, { recursive: true, force: true }).catch(() => {})
-    return
-  }
-  monitor.ringDir = ringDir
-  monitor.ringSegments = []
-  monitor.seenSegments = new Set()
-  monitor.ringStderr = []
-  let proc
-  try {
-    proc = spawn(FFMPEG, buildRingArgs(monitor, ringDir), {
-      windowsHide: true,
-      stdio: ['ignore', 'ignore', 'pipe'],
-    })
-  }
-  catch (err) {
-    await rm(ringDir, { recursive: true, force: true }).catch(() => {})
-    monitor.ringDir = null
-    scheduleRingRestart(monitor, `Failed to start ring ffmpeg: ${err.message}`)
-    return
-  }
-  monitor.ringProc = proc
-  proc.stderr.on('data', (chunk) => {
-    for (const line of chunk.toString().split(/\r?\n/)) {
-      const text = line.trim()
-      if (text) {
-        monitor.ringStderr.push(text)
-        if (monitor.ringStderr.length > 20)
-          monitor.ringStderr.shift()
-      }
-    }
-  })
-  const handleRingFailure = (message) => {
-    if (monitor.ringProc !== proc)
-      return
-    monitor.ringProc = null
-    if (monitor.stopping || monitorsStopping)
-      return
-    const oldDir = monitor.ringDir
-    const hadRecording = Boolean(monitor.recording)
-    monitor.ringDir = null
-    monitor.ringSegments = []
-    monitor.seenSegments = new Set()
-    const pending = stopMonitorRecording(monitor, true)
-    if (oldDir && !hadRecording)
-      rm(oldDir, { recursive: true, force: true }).catch(() => {})
-    if (pending)
-      void pending
-    scheduleRingRestart(monitor, message)
-  }
-  proc.on('error', (err) => {
-    handleRingFailure(err.code === 'ENOENT' ? 'ffmpeg not found for ring recorder' : err.message)
-  })
-  proc.on('close', (code, signal) => {
-    handleRingFailure(lastError(monitor.ringStderr) || `ring ffmpeg exited (code ${code ?? signal})`)
-  })
-}
-
 function stopRingRecorder(monitor, immediateFinalize = true) {
-  if (monitor.ringRestartTimer) {
-    clearTimeout(monitor.ringRestartTimer)
-    monitor.ringRestartTimer = null
-  }
-  const proc = monitor.ringProc
-  monitor.ringProc = null
-  if (proc && proc.exitCode === null)
-    killQuietly(proc)
   const oldDir = monitor.ringDir
   const hadRecording = Boolean(monitor.recording)
   monitor.ringDir = null
@@ -974,6 +883,60 @@ function stopRingRecorder(monitor, immediateFinalize = true) {
   if (oldDir && !hadRecording)
     rm(oldDir, { recursive: true, force: true }).catch(() => {})
   return pending
+}
+
+async function pauseMonitorForSource(url, holder) {
+  await monitorReady
+  const monitor = monitors.get(activityKey(url))
+  if (!monitor)
+    return
+  if (!monitor.pausedBy)
+    monitor.pausedBy = new Set()
+  const wasPaused = monitor.pausedBy.size > 0
+  monitor.pausedBy.add(holder)
+  if (wasPaused)
+    return
+  monitor.paused = true
+  if (monitor.restartTimer) {
+    clearTimeout(monitor.restartTimer)
+    monitor.restartTimer = null
+  }
+  while (monitor.probing)
+    await delay(100)
+  stopRingRecorder(monitor, true)
+  const proc = monitor.proc
+  monitor.proc = null
+  if (proc && proc.exitCode === null) {
+    killQuietly(proc)
+    await killProcessAndWait(proc, 2000)
+  }
+  monitor.prevFrame = null
+  monitor.buf = Buffer.alloc(0)
+  monitor.audioBuf = Buffer.alloc(0)
+  monitor.status = 'paused'
+  monitor.error = null
+  if (STREAM_PROBE_RELEASE_MS > 0)
+    await delay(Math.max(STREAM_PROBE_RELEASE_MS, 250))
+}
+
+function resumeMonitorForSource(url, holder) {
+  const monitor = monitors.get(activityKey(url))
+  if (!monitor || !monitor.pausedBy)
+    return
+  monitor.pausedBy.delete(holder)
+  if (monitor.pausedBy.size > 0)
+    return
+  monitor.paused = false
+  if (monitor.stopping || monitorsStopping)
+    return
+  if (monitor.restartTimer)
+    clearTimeout(monitor.restartTimer)
+  monitor.restartTimer = setTimeout(() => {
+    monitor.restartTimer = null
+    if (!monitor.stopping && !monitorsStopping && !monitor.paused)
+      void startMonitorProcess(monitor)
+  }, 500)
+  monitor.restartTimer.unref?.()
 }
 
 async function scanMonitorRing(monitor) {
@@ -1438,7 +1401,7 @@ function onMonitorAudioData(monitor, chunk) {
 }
 
 function scheduleMonitorRestart(monitor, message) {
-  if (monitor.stopping || monitorsStopping)
+  if (monitor.stopping || monitorsStopping || monitor.paused)
     return
   stopRingRecorder(monitor, true)
   monitor.status = 'error'
@@ -1456,7 +1419,7 @@ function scheduleMonitorRestart(monitor, message) {
 }
 
 async function startMonitorProcess(monitor) {
-  if (monitor.stopping || monitorsStopping || monitor.probing)
+  if (monitor.stopping || monitorsStopping || monitor.probing || monitor.paused)
     return
   monitor.probing = true
   monitor.status = 'connecting'
@@ -1473,7 +1436,7 @@ async function startMonitorProcess(monitor) {
   finally {
     monitor.probing = false
   }
-  if (monitor.stopping || monitorsStopping)
+  if (monitor.stopping || monitorsStopping || monitor.paused)
     return
   if (!probe.ok) {
     scheduleMonitorRestart(monitor, probe.error || 'Failed to connect to the stream')
@@ -1489,12 +1452,29 @@ async function startMonitorProcess(monitor) {
 
   if (STREAM_PROBE_RELEASE_MS > 0)
     await delay(STREAM_PROBE_RELEASE_MS)
-  if (monitor.stopping || monitorsStopping)
+  if (monitor.stopping || monitorsStopping || monitor.paused)
     return
+
+  const ringDir = path.join(CLIP_RING_DIR, `${monitor.key}-${Date.now()}`)
+  try {
+    await mkdir(ringDir, { recursive: true })
+  }
+  catch (err) {
+    scheduleMonitorRestart(monitor, `Failed to create ring directory: ${err.message}`)
+    return
+  }
+  if (monitor.stopping || monitorsStopping || monitor.paused) {
+    await rm(ringDir, { recursive: true, force: true }).catch(() => {})
+    return
+  }
+  monitor.ringDir = ringDir
+  monitor.ringSegments = []
+  monitor.seenSegments = new Set()
+  monitor.finalizingRingDir = null
 
   let proc
   try {
-    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio, monitor.crop), {
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio, monitor.crop, ringDir), {
       windowsHide: true,
       stdio: withAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
     })
@@ -1536,7 +1516,6 @@ async function startMonitorProcess(monitor) {
       return
     scheduleMonitorRestart(monitor, lastError(monitor.stderr) || `ffmpeg exited (code ${code ?? signal})`)
   })
-  void startRingRecorder(monitor)
 }
 
 function restartMonitorProcess(monitor) {
@@ -1590,12 +1569,11 @@ function ensureMonitor(entry) {
       stopping: false,
       recording: null,
       recordingCooldownUntil: 0,
-      ringProc: null,
+      paused: false,
+      pausedBy: new Set(),
       ringDir: null,
       ringSegments: [],
       seenSegments: new Set(),
-      ringRestartTimer: null,
-      ringStderr: [],
       finalizingRingDir: null,
     }
     monitors.set(key, monitor)
@@ -1616,7 +1594,7 @@ function ensureMonitor(entry) {
     restartMonitorProcess(monitor)
     return monitor
   }
-  if (!monitor.proc && !monitor.restartTimer && !monitor.probing)
+  if (!monitor.proc && !monitor.restartTimer && !monitor.probing && !monitor.paused)
     startMonitorProcess(monitor)
   return monitor
 }
@@ -2679,13 +2657,8 @@ export function killAllMonitorsSync() {
     monitor.stopping = true
     if (monitor.restartTimer)
       clearTimeout(monitor.restartTimer)
-    if (monitor.ringRestartTimer)
-      clearTimeout(monitor.ringRestartTimer)
     if (monitor.recording?.finalizeTimer)
       clearTimeout(monitor.recording.finalizeTimer)
-    if (monitor.ringProc && monitor.ringProc.exitCode === null)
-      killQuietly(monitor.ringProc)
-    monitor.ringProc = null
     killQuietly(monitor.proc)
   }
   if (ringScanTimer) {

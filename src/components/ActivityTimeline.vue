@@ -39,7 +39,7 @@ const points = ref<Array<[number, number]>>([])
 const audioPoints = ref<Array<[number, number]>>([])
 const clips = ref<ClipInterval[]>([])
 const selectedClip = ref<ClipInterval | null>(null)
-const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'error'>('inactive')
+const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'paused' | 'error'>('inactive')
 const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
 const serverOffset = ref(0)
@@ -91,6 +91,7 @@ const statusLabel = computed(() => {
   switch (monitorStatus.value) {
     case 'running': return 'Monitoring'
     case 'connecting': return 'Connecting…'
+    case 'paused': return 'Paused while viewing'
     case 'error': return 'Monitor offline'
     default: return 'Not monitored'
   }
@@ -100,6 +101,7 @@ const statusDotClass = computed(() => {
   switch (monitorStatus.value) {
     case 'running': return 'bg-teal-500'
     case 'connecting': return 'bg-amber-400 animate-pulse'
+    case 'paused': return 'bg-amber-400'
     case 'error': return 'bg-red-500'
     default: return 'bg-gray-400'
   }
