@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.15.3'
+export const APP_VERSION = '1.15.4'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.15.4',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Renamed the video placeholder from "Stream is not running" to "Stream is not showing" on Main and Streams (it only means the browser is not playing the stream; the background monitor may still be running).',
+          'Documented cleanup of old dangling Docker images after rebuilds (docker image prune -f) in README.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.15.3',
     date: '2026-12-23',

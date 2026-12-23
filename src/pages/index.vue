@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
                   playsinline
                 />
                 <div v-else class="py-24 text-center text-sm text-gray-300">
-                  Stream is not running
+                  Stream is not showing
                 </div>
               </template>
             </div>

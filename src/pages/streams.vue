@@ -746,7 +746,7 @@ const infoRows = computed(() => {
         v-else
         class="w-full flex items-center justify-center border border-gray-200 rounded bg-black/60 py-24 text-sm text-gray-300 dark:border-gray-700"
       >
-        Stream is not running — press Play
+        Stream is not showing — press Play
       </div>
     </div>
 

@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.15.4] - 2026-12-24
+
+### Changed
+
+- Renamed the video placeholder from "Stream is not running" to **"Stream is not showing"** on Main and Streams (it only means the browser is not playing the stream; the background monitor may still be running).
+- Documented cleanup of old dangling Docker images after rebuilds (`docker image prune -f`) in README.
+
 ## [1.15.3] - 2026-12-23
 
 ### Added
@@ -372,6 +379,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.15.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.4
 [1.15.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.3
 [1.15.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.2
 [1.15.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.15.1
