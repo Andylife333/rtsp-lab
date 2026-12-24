@@ -2084,6 +2084,10 @@ function normalizeAppConfig(raw) {
   const rawStreams = Array.isArray(raw.streams) ? raw.streams : []
   const rawWebdav = raw.webdav && typeof raw.webdav === 'object' && !Array.isArray(raw.webdav) ? raw.webdav : {}
   const rawEmail = raw.email && typeof raw.email === 'object' && !Array.isArray(raw.email) ? raw.email : {}
+  const rawSenderMail = raw.senderMail && typeof raw.senderMail === 'object' && !Array.isArray(raw.senderMail)
+    ? raw.senderMail
+    : rawEmail
+  const rawEndpoints = Array.isArray(raw.endpoints) ? raw.endpoints : null
   if (rawStreams.length > 100)
     throw new RelayError(400, 'Too many streams in config')
   const streams = []
@@ -2121,24 +2125,48 @@ function normalizeAppConfig(raw) {
     clipPreRollSec: clampInt(raw.clipPreRollSec, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC),
     clipRetentionDays: clampInt(raw.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
     clipStorageLimitGb: clampInt(raw.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
-    webdav: {
-      enabled: rawWebdav.enabled === true,
-      url: normalizeConfigString(rawWebdav.url).trim(),
-      username: normalizeConfigString(rawWebdav.username).trim(),
-      password: normalizeConfigString(rawWebdav.password),
-      remotePath: normalizeConfigString(rawWebdav.remotePath).trim(),
-    },
-    email: {
-      enabled: rawEmail.enabled === true,
-      smtpHost: normalizeConfigString(rawEmail.smtpHost).trim(),
-      smtpPort: clampInt(rawEmail.smtpPort, DEFAULT_SMTP_PORT, 1, 65535),
-      secure: rawEmail.secure === true,
-      username: normalizeConfigString(rawEmail.username).trim(),
-      password: normalizeConfigString(rawEmail.password),
-      from: normalizeConfigString(rawEmail.from).trim(),
-      to: normalizeConfigString(rawEmail.to).trim(),
+    endpoints: normalizeEndpointsConfig(rawEndpoints, rawWebdav, rawEmail),
+    senderMail: {
+      enabled: rawSenderMail.enabled === true,
+      smtpHost: normalizeConfigString(rawSenderMail.smtpHost).trim(),
+      smtpPort: clampInt(rawSenderMail.smtpPort, DEFAULT_SMTP_PORT, 1, 65535),
+      secure: rawSenderMail.secure === true,
+      username: normalizeConfigString(rawSenderMail.username).trim(),
+      password: normalizeConfigString(rawSenderMail.password),
+      from: normalizeConfigString(rawSenderMail.from).trim(),
     },
   }
+}
+
+function normalizeEndpointsConfig(rawList, legacyWebdav = {}, legacyEmail = {}) {
+  let webdav = null
+  let email = null
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        continue
+      if (item.type === 'webdav' && !webdav)
+        webdav = item
+      else if (item.type === 'email' && !email)
+        email = item
+    }
+  }
+  const sourceWebdav = webdav || legacyWebdav
+  const sourceEmail = email || { email: normalizeConfigString(legacyEmail.to) }
+  return [
+    {
+      type: 'webdav',
+      enabled: sourceWebdav.enabled === true,
+      url: normalizeConfigString(sourceWebdav.url).trim(),
+      username: normalizeConfigString(sourceWebdav.username).trim(),
+      password: normalizeConfigString(sourceWebdav.password),
+      remotePath: normalizeConfigString(sourceWebdav.remotePath).trim(),
+    },
+    {
+      type: 'email',
+      email: normalizeConfigString(sourceEmail.email).trim(),
+    },
+  ]
 }
 
 function normalizeConfigString(value) {

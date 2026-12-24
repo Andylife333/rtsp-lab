@@ -7,6 +7,7 @@ import {
   DEFAULT_CLIP_RETENTION_DAYS,
   DEFAULT_CLIP_STORAGE_LIMIT_GB,
   DEFAULT_CLIP_THRESHOLD,
+  DEFAULT_SENDER_MAIL_CONFIG,
   DEFAULT_SENSITIVITY,
   DEFAULT_SOUND_THRESHOLD,
   MAX_CLIP_HOLD_SEC,
@@ -40,6 +41,31 @@ const draft = reactive({
   clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
 })
 
+const senderDraft = reactive({
+  enabled: DEFAULT_SENDER_MAIL_CONFIG.enabled,
+  smtpHost: DEFAULT_SENDER_MAIL_CONFIG.smtpHost,
+  smtpPort: DEFAULT_SENDER_MAIL_CONFIG.smtpPort,
+  secure: DEFAULT_SENDER_MAIL_CONFIG.secure,
+  username: DEFAULT_SENDER_MAIL_CONFIG.username,
+  password: DEFAULT_SENDER_MAIL_CONFIG.password,
+  from: DEFAULT_SENDER_MAIL_CONFIG.from,
+})
+
+const normalizedSenderMail = computed(() => {
+  const port = Number(senderDraft.smtpPort)
+  return {
+    enabled: senderDraft.enabled,
+    smtpHost: senderDraft.smtpHost.trim(),
+    smtpPort: Number.isFinite(port) ? Math.min(65535, Math.max(1, Math.round(port))) : 587,
+    secure: senderDraft.secure,
+    username: senderDraft.username.trim(),
+    password: senderDraft.password,
+    from: senderDraft.from.trim(),
+  }
+})
+
+const senderMailChanged = computed(() => JSON.stringify(normalizedSenderMail.value) !== JSON.stringify(store.data.senderMail))
+
 function readDraft() {
   draft.sensitivity = store.data.sensitivity
   draft.soundThreshold = store.data.soundThreshold
@@ -50,6 +76,7 @@ function readDraft() {
   draft.clipPreRollSec = store.data.clipPreRollSec
   draft.clipRetentionDays = store.data.clipRetentionDays
   draft.clipStorageLimitGb = store.data.clipStorageLimitGb
+  Object.assign(senderDraft, store.data.senderMail)
 }
 
 const hasChanges = computed(() =>
@@ -61,7 +88,8 @@ const hasChanges = computed(() =>
   || draft.clipMinSec !== store.data.clipMinSec
   || draft.clipPreRollSec !== store.data.clipPreRollSec
   || draft.clipRetentionDays !== store.data.clipRetentionDays
-  || draft.clipStorageLimitGb !== store.data.clipStorageLimitGb,
+  || draft.clipStorageLimitGb !== store.data.clipStorageLimitGb
+  || senderMailChanged.value,
 )
 
 function clampDraft(value: number | string, min: number, max: number) {
@@ -186,8 +214,8 @@ function saveOptions() {
     clipPreRollSec: draft.clipPreRollSec,
     clipRetentionDays: draft.clipRetentionDays,
     clipStorageLimitGb: draft.clipStorageLimitGb,
-    webdav: store.data.webdav,
-    email: store.data.email,
+    endpoints: store.data.endpoints,
+    senderMail: normalizedSenderMail.value,
   })
   readDraft()
 }
@@ -203,6 +231,7 @@ watch(
     store.data.clipPreRollSec,
     store.data.clipRetentionDays,
     store.data.clipStorageLimitGb,
+    JSON.stringify(store.data.senderMail),
   ],
   () => {
     if (!hasChanges.value)
@@ -569,6 +598,87 @@ onMounted(() => {
       >
         Reset to default ({{ DEFAULT_CLIP_STORAGE_LIMIT_GB }} GB)
       </button>
+    </section>
+
+    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-medium">
+          Sender mail
+        </h2>
+        <label class="inline-flex cursor-pointer items-center gap-2 text-xs">
+          <input v-model="senderDraft.enabled" type="checkbox" class="cursor-pointer accent-teal-600">
+          Enabled
+        </label>
+      </div>
+      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        Outgoing mail settings (SMTP server and sender). Notification recipients are configured on the Endpoints page.
+        Saved in the config JSON as <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">senderMail</code>.
+      </p>
+
+      <div class="mt-4 space-y-3">
+        <div class="flex flex-wrap gap-3">
+          <label class="min-w-0 flex-1">
+            <span class="text-xs text-gray-500 dark:text-gray-400">SMTP host</span>
+            <input
+              v-model="senderDraft.smtpHost"
+              type="text"
+              placeholder="smtp.example.com"
+              spellcheck="false"
+              autocomplete="off"
+              class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+            >
+          </label>
+          <label class="w-32 shrink-0">
+            <span class="text-xs text-gray-500 dark:text-gray-400">SMTP port</span>
+            <input
+              v-model.number="senderDraft.smtpPort"
+              type="number"
+              min="1"
+              max="65535"
+              class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
+            >
+          </label>
+        </div>
+
+        <label class="inline-flex cursor-pointer items-center gap-2 text-xs">
+          <input v-model="senderDraft.secure" type="checkbox" class="cursor-pointer accent-teal-600">
+          Use TLS/SSL (SMTPS, usually port 465)
+        </label>
+
+        <div class="flex flex-wrap gap-3">
+          <label class="min-w-0 flex-1">
+            <span class="text-xs text-gray-500 dark:text-gray-400">Username</span>
+            <input
+              v-model="senderDraft.username"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
+            >
+          </label>
+          <label class="min-w-0 flex-1">
+            <span class="text-xs text-gray-500 dark:text-gray-400">Password</span>
+            <input
+              v-model="senderDraft.password"
+              type="password"
+              autocomplete="new-password"
+              class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
+            >
+          </label>
+        </div>
+
+        <label class="block">
+          <span class="text-xs text-gray-500 dark:text-gray-400">From</span>
+          <input
+            v-model="senderDraft.from"
+            type="email"
+            placeholder="rtsp-lab@example.com"
+            autocomplete="off"
+            spellcheck="false"
+            class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          >
+        </label>
+      </div>
     </section>
 
     <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">

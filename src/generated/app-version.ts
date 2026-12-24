@@ -12,9 +12,31 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.17.0'
+export const APP_VERSION = '1.18.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.18.0',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Endpoints page (/endpoints): contains the WebDAV block (moved from the removed /clouds page) and an Email block with a single email field — the recipient address for notifications.',
+          'Menu now includes Endpoints (Streams | Options | Endpoints | Config | Stats | About).',
+          'Options page ends with a Sender mail block (the outgoing SMTP settings formerly on the removed /alerts page): enabled, SMTP host/port, TLS/SSL, username, password and From.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Config JSON now stores endpoints as an endpoints array ({ "type": "webdav", ... } and { "type": "email", "email": "..." }) and the outgoing mail settings as senderMail; old JSON with the webdav / email objects is migrated automatically on load.',
+          'Removed the /clouds and /alerts pages.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.17.0',
     date: '2026-12-24',

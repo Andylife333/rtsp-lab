@@ -1,45 +1,51 @@
 <script setup lang="ts">
-import type { WebdavConfig } from '~/stores/storage'
+import type { EmailEndpoint, EndpointConfig, WebdavEndpoint } from '~/stores/storage'
+import { DEFAULT_EMAIL_ENDPOINT, DEFAULT_WEBDAV_ENDPOINT } from '~/stores/storage'
 
 defineOptions({
-  name: 'CloudsPage',
+  name: 'EndpointsPage',
 })
 
 useHead({
-  title: 'Clouds — rtsp-lab',
+  title: 'Endpoints — rtsp-lab',
 })
 
 const store = useStorageStore()
 
-const draft = reactive<WebdavConfig>({
-  enabled: false,
-  url: '',
-  username: '',
-  password: '',
-  remotePath: '',
-})
+const webdavDraft = reactive<WebdavEndpoint>({ ...DEFAULT_WEBDAV_ENDPOINT })
+const emailDraft = ref('')
 
-const normalized = computed<WebdavConfig>(() => ({
-  enabled: draft.enabled,
-  url: draft.url.trim(),
-  username: draft.username.trim(),
-  password: draft.password,
-  remotePath: draft.remotePath.trim(),
-}))
+const endpointsValue = computed<EndpointConfig[]>(() => [
+  {
+    type: 'webdav',
+    enabled: webdavDraft.enabled,
+    url: webdavDraft.url.trim(),
+    username: webdavDraft.username.trim(),
+    password: webdavDraft.password,
+    remotePath: webdavDraft.remotePath.trim(),
+  },
+  {
+    type: 'email',
+    email: emailDraft.value.trim(),
+  },
+])
 
-const hasChanges = computed(() => JSON.stringify(normalized.value) !== JSON.stringify(store.data.webdav))
+const hasChanges = computed(() => JSON.stringify(endpointsValue.value) !== JSON.stringify(store.data.endpoints))
 
 function readDraft() {
-  Object.assign(draft, store.data.webdav)
+  const webdav = store.data.endpoints.find((endpoint): endpoint is WebdavEndpoint => endpoint.type === 'webdav')
+  const email = store.data.endpoints.find((endpoint): endpoint is EmailEndpoint => endpoint.type === 'email')
+  Object.assign(webdavDraft, webdav ?? DEFAULT_WEBDAV_ENDPOINT)
+  emailDraft.value = email?.email ?? DEFAULT_EMAIL_ENDPOINT.email
 }
 
 function save() {
-  store.setWebdav(normalized.value)
+  store.setEndpoints(endpointsValue.value)
   readDraft()
 }
 
 watch(
-  () => store.data.webdav,
+  () => store.data.endpoints,
   () => {
     if (!hasChanges.value)
       readDraft()
@@ -56,10 +62,10 @@ onMounted(() => {
 <template>
   <div class="mx-auto max-w-2xl p-6 text-sm">
     <h1 class="text-lg font-medium">
-      Clouds
+      Endpoints
     </h1>
     <p class="mt-1 text-gray-500 dark:text-gray-400">
-      Cloud storage connections for the relay.
+      Cloud and notification endpoints. Stored as the <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">endpoints</code> array in the config JSON.
     </p>
 
     <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
@@ -68,20 +74,19 @@ onMounted(() => {
           WebDAV
         </h2>
         <label class="inline-flex cursor-pointer items-center gap-2 text-xs">
-          <input v-model="draft.enabled" type="checkbox" class="cursor-pointer accent-teal-600">
+          <input v-model="webdavDraft.enabled" type="checkbox" class="cursor-pointer accent-teal-600">
           Enabled
         </label>
       </div>
       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        WebDAV connection settings (used for uploading recorded media to the cloud). Saved in the config JSON as
-        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">webdav</code>.
+        WebDAV connection settings (used for uploading recorded media to the cloud).
       </p>
 
       <div class="mt-4 space-y-3">
         <label class="block">
           <span class="text-xs text-gray-500 dark:text-gray-400">URL</span>
           <input
-            v-model="draft.url"
+            v-model="webdavDraft.url"
             type="url"
             placeholder="https://webdav.example.com/remote.php/dav/files/user/"
             spellcheck="false"
@@ -93,7 +98,7 @@ onMounted(() => {
         <label class="block">
           <span class="text-xs text-gray-500 dark:text-gray-400">Remote path</span>
           <input
-            v-model="draft.remotePath"
+            v-model="webdavDraft.remotePath"
             type="text"
             placeholder="/rtsp-lab"
             spellcheck="false"
@@ -105,7 +110,7 @@ onMounted(() => {
         <label class="block">
           <span class="text-xs text-gray-500 dark:text-gray-400">Username</span>
           <input
-            v-model="draft.username"
+            v-model="webdavDraft.username"
             type="text"
             autocomplete="off"
             spellcheck="false"
@@ -116,13 +121,33 @@ onMounted(() => {
         <label class="block">
           <span class="text-xs text-gray-500 dark:text-gray-400">Password</span>
           <input
-            v-model="draft.password"
+            v-model="webdavDraft.password"
             type="password"
             autocomplete="new-password"
             class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
           >
         </label>
       </div>
+    </section>
+
+    <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+      <h2 class="font-medium">
+        Email
+      </h2>
+      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        Recipient email address for notifications. Sending is configured in Options → Sender mail.
+      </p>
+      <label class="mt-4 block">
+        <span class="text-xs text-gray-500 dark:text-gray-400">Email</span>
+        <input
+          v-model="emailDraft"
+          type="email"
+          placeholder="alerts@example.com"
+          autocomplete="off"
+          spellcheck="false"
+          class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+        >
+      </label>
     </section>
 
     <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
@@ -140,5 +165,5 @@ onMounted(() => {
 </template>
 
 <route lang="yaml">
-name: Clouds
+name: Endpoints
 </route>

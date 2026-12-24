@@ -34,8 +34,8 @@ export function useConfigSync() {
       clipPreRollSec: store.data.clipPreRollSec,
       clipRetentionDays: store.data.clipRetentionDays,
       clipStorageLimitGb: store.data.clipStorageLimitGb,
-      webdav: { ...store.data.webdav },
-      email: { ...store.data.email },
+      endpoints: store.data.endpoints.map(endpoint => ({ ...endpoint })),
+      senderMail: { ...store.data.senderMail },
     })
   }
 

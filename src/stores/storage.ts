@@ -43,7 +43,8 @@ export const MAX_CLIP_PRE_ROLL_SEC = 20
 export const MAX_CLIP_RETENTION_DAYS = 365
 export const MAX_CLIP_STORAGE_LIMIT_GB = 1000
 
-export interface WebdavConfig {
+export interface WebdavEndpoint {
+  type: 'webdav'
   enabled: boolean
   url: string
   username: string
@@ -51,7 +52,14 @@ export interface WebdavConfig {
   remotePath: string
 }
 
-export interface EmailConfig {
+export interface EmailEndpoint {
+  type: 'email'
+  email: string
+}
+
+export type EndpointConfig = WebdavEndpoint | EmailEndpoint
+
+export interface SenderMailConfig {
   enabled: boolean
   smtpHost: string
   smtpPort: number
@@ -59,10 +67,10 @@ export interface EmailConfig {
   username: string
   password: string
   from: string
-  to: string
 }
 
-export const DEFAULT_WEBDAV_CONFIG: WebdavConfig = {
+export const DEFAULT_WEBDAV_ENDPOINT: WebdavEndpoint = {
+  type: 'webdav',
   enabled: false,
   url: '',
   username: '',
@@ -70,7 +78,12 @@ export const DEFAULT_WEBDAV_CONFIG: WebdavConfig = {
   remotePath: '',
 }
 
-export const DEFAULT_EMAIL_CONFIG: EmailConfig = {
+export const DEFAULT_EMAIL_ENDPOINT: EmailEndpoint = {
+  type: 'email',
+  email: '',
+}
+
+export const DEFAULT_SENDER_MAIL_CONFIG: SenderMailConfig = {
   enabled: false,
   smtpHost: '',
   smtpPort: 587,
@@ -78,11 +91,11 @@ export const DEFAULT_EMAIL_CONFIG: EmailConfig = {
   username: '',
   password: '',
   from: '',
-  to: '',
 }
 
-function copyWebdav(value?: Partial<WebdavConfig>): WebdavConfig {
+function copyWebdavEndpoint(value?: Partial<WebdavEndpoint>): WebdavEndpoint {
   return {
+    type: 'webdav',
     enabled: value?.enabled === true,
     url: typeof value?.url === 'string' ? value.url.trim() : '',
     username: typeof value?.username === 'string' ? value.username.trim() : '',
@@ -91,7 +104,14 @@ function copyWebdav(value?: Partial<WebdavConfig>): WebdavConfig {
   }
 }
 
-function copyEmail(value?: Partial<EmailConfig>): EmailConfig {
+function copyEmailEndpoint(value?: Partial<EmailEndpoint>): EmailEndpoint {
+  return {
+    type: 'email',
+    email: typeof value?.email === 'string' ? value.email.trim() : '',
+  }
+}
+
+function copySenderMail(value?: Partial<SenderMailConfig>): SenderMailConfig {
   return {
     enabled: value?.enabled === true,
     smtpHost: typeof value?.smtpHost === 'string' ? value.smtpHost.trim() : '',
@@ -100,8 +120,42 @@ function copyEmail(value?: Partial<EmailConfig>): EmailConfig {
     username: typeof value?.username === 'string' ? value.username.trim() : '',
     password: typeof value?.password === 'string' ? value.password : '',
     from: typeof value?.from === 'string' ? value.from.trim() : '',
-    to: typeof value?.to === 'string' ? value.to.trim() : '',
   }
+}
+
+function defaultEndpoints(): EndpointConfig[] {
+  return [copyWebdavEndpoint(DEFAULT_WEBDAV_ENDPOINT), copyEmailEndpoint(DEFAULT_EMAIL_ENDPOINT)]
+}
+
+function normalizeEndpointList(
+  rawList: unknown,
+  legacyWebdav?: unknown,
+  legacyEmail?: Record<string, unknown>,
+): EndpointConfig[] {
+  let webdav: WebdavEndpoint | null = null
+  let email: EmailEndpoint | null = null
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        continue
+      const record = item as Record<string, unknown>
+      if (record.type === 'webdav' && !webdav)
+        webdav = copyWebdavEndpoint(record as Partial<WebdavEndpoint>)
+      else if (record.type === 'email' && !email)
+        email = copyEmailEndpoint(record as Partial<EmailEndpoint>)
+    }
+  }
+  if (!webdav) {
+    const legacy = legacyWebdav && typeof legacyWebdav === 'object' && !Array.isArray(legacyWebdav)
+      ? legacyWebdav as Partial<WebdavEndpoint>
+      : DEFAULT_WEBDAV_ENDPOINT
+    webdav = copyWebdavEndpoint(legacy)
+  }
+  if (!email) {
+    const legacyTo = legacyEmail && typeof legacyEmail.to === 'string' ? legacyEmail.to : ''
+    email = copyEmailEndpoint({ email: legacyTo })
+  }
+  return [webdav, email]
 }
 
 function round4(value: number) {
@@ -169,10 +223,10 @@ export interface StorageData {
   clipRetentionDays: number
   /** Total clip storage limit in GB; oldest clips are removed first */
   clipStorageLimitGb: number
-  /** WebDAV connection settings (used by future cloud uploads) */
-  webdav: WebdavConfig
-  /** Email alert settings (used by future notifications) */
-  email: EmailConfig
+  /** Notification/cloud endpoints (WebDAV, Email, ...) */
+  endpoints: EndpointConfig[]
+  /** Outgoing mail sender settings (SMTP) */
+  senderMail: SenderMailConfig
 }
 
 export const STORAGE_LS_KEY = 'rtsp-lab:storage'
@@ -189,8 +243,8 @@ export function createEmptyStorage(): StorageData {
     clipPreRollSec: DEFAULT_CLIP_PRE_ROLL_SEC,
     clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
     clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
-    webdav: copyWebdav(DEFAULT_WEBDAV_CONFIG),
-    email: copyEmail(DEFAULT_EMAIL_CONFIG),
+    endpoints: defaultEndpoints(),
+    senderMail: copySenderMail(DEFAULT_SENDER_MAIL_CONFIG),
   }
 }
 
@@ -248,18 +302,18 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
     if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key])))
       return { data: null, error: `The "${key}" field must be a number` }
   }
-  if (raw.webdav !== undefined && (!raw.webdav || typeof raw.webdav !== 'object' || Array.isArray(raw.webdav)))
-    return { data: null, error: 'The "webdav" field must be an object' }
-  if (raw.email !== undefined && (!raw.email || typeof raw.email !== 'object' || Array.isArray(raw.email)))
-    return { data: null, error: 'The "email" field must be an object' }
-  const webdavRaw = raw.webdav && typeof raw.webdav === 'object' && !Array.isArray(raw.webdav)
-    ? raw.webdav as Record<string, unknown>
-    : {}
-  const emailRaw = raw.email && typeof raw.email === 'object' && !Array.isArray(raw.email)
+  if (raw.endpoints !== undefined && !Array.isArray(raw.endpoints))
+    return { data: null, error: 'The "endpoints" field must be an array' }
+  if (raw.senderMail !== undefined && (!raw.senderMail || typeof raw.senderMail !== 'object' || Array.isArray(raw.senderMail)))
+    return { data: null, error: 'The "senderMail" field must be an object' }
+  const legacyEmailRaw = raw.email && typeof raw.email === 'object' && !Array.isArray(raw.email)
     ? raw.email as Record<string, unknown>
     : {}
-  if (emailRaw.smtpPort !== undefined && (typeof emailRaw.smtpPort !== 'number' || !Number.isFinite(emailRaw.smtpPort)))
-    return { data: null, error: 'The "email.smtpPort" field must be a number' }
+  const senderMailRaw = raw.senderMail && typeof raw.senderMail === 'object' && !Array.isArray(raw.senderMail)
+    ? raw.senderMail as Record<string, unknown>
+    : legacyEmailRaw
+  if (senderMailRaw.smtpPort !== undefined && (typeof senderMailRaw.smtpPort !== 'number' || !Number.isFinite(senderMailRaw.smtpPort)))
+    return { data: null, error: 'The "senderMail.smtpPort" field must be a number' }
 
   const sensitivity = typeof raw.sensitivity === 'number' ? clampSensitivity(raw.sensitivity) : DEFAULT_SENSITIVITY
   const soundThreshold = typeof raw.soundThreshold === 'number' ? clampSensitivity(raw.soundThreshold) : DEFAULT_SOUND_THRESHOLD
@@ -293,8 +347,8 @@ export function parseStorage(value: unknown): { data: StorageData | null, error:
       clipStorageLimitGb: typeof raw.clipStorageLimitGb === 'number'
         ? clampInt(raw.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB)
         : DEFAULT_CLIP_STORAGE_LIMIT_GB,
-      webdav: copyWebdav(webdavRaw as Partial<WebdavConfig>),
-      email: copyEmail(emailRaw as Partial<EmailConfig>),
+      endpoints: normalizeEndpointList(raw.endpoints, raw.webdav, legacyEmailRaw),
+      senderMail: copySenderMail(senderMailRaw as Partial<SenderMailConfig>),
     },
     error: null,
   }
@@ -352,8 +406,8 @@ export const useStorageStore = defineStore('storage', () => {
       clipPreRollSec: clampInt(next.clipPreRollSec, DEFAULT_CLIP_PRE_ROLL_SEC, 0, MAX_CLIP_PRE_ROLL_SEC),
       clipRetentionDays: clampInt(next.clipRetentionDays, DEFAULT_CLIP_RETENTION_DAYS, 1, MAX_CLIP_RETENTION_DAYS),
       clipStorageLimitGb: clampInt(next.clipStorageLimitGb, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB),
-      webdav: copyWebdav(next.webdav),
-      email: copyEmail(next.email),
+      endpoints: normalizeEndpointList(next.endpoints ?? []),
+      senderMail: copySenderMail(next.senderMail),
     }
   }
 
@@ -412,12 +466,12 @@ export const useStorageStore = defineStore('storage', () => {
     data.value.clipStorageLimitGb = clampInt(value, DEFAULT_CLIP_STORAGE_LIMIT_GB, 1, MAX_CLIP_STORAGE_LIMIT_GB)
   }
 
-  function setWebdav(value: WebdavConfig) {
-    data.value.webdav = copyWebdav(value)
+  function setEndpoints(value: EndpointConfig[]) {
+    data.value.endpoints = normalizeEndpointList(value)
   }
 
-  function setEmail(value: EmailConfig) {
-    data.value.email = copyEmail(value)
+  function setSenderMail(value: SenderMailConfig) {
+    data.value.senderMail = copySenderMail(value)
   }
 
   return {
@@ -436,7 +490,7 @@ export const useStorageStore = defineStore('storage', () => {
     setClipPreRollSec,
     setClipRetentionDays,
     setClipStorageLimitGb,
-    setWebdav,
-    setEmail,
+    setEndpoints,
+    setSenderMail,
   }
 })
