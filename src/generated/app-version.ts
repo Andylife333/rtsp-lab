@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.18.0'
+export const APP_VERSION = '1.19.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.19.0',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Removed',
+        items: [
+          'Stream clip recording is disabled in the app: background monitors now only analyze video activity and sound level (raw frame/audio pipes) and no longer write encoded MPEG-TS segments, keep the in-RAM ring buffer, concatenate/validate clips, generate clip thumbnails, or enforce clip retention/storage limits. CLIP_RING_DIR and shm_size were removed from docker-compose.yml.',
+          'Clip recording and storage controls were removed from the Options page. Legacy clip settings fields remain in the config JSON for backward compatibility.',
+          'Existing clips recorded by older versions remain readable/deletable in the timeline and APIs until folder-based video display is implemented.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.18.0',
     date: '2026-12-24',

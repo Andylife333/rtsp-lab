@@ -1,20 +1,8 @@
 <script setup lang="ts">
 import {
-  DEFAULT_CLIP_HOLD_SEC,
-  DEFAULT_CLIP_MIN_SEC,
-  DEFAULT_CLIP_PRE_ROLL_SEC,
-  DEFAULT_CLIP_RELEASE_THRESHOLD,
-  DEFAULT_CLIP_RETENTION_DAYS,
-  DEFAULT_CLIP_STORAGE_LIMIT_GB,
-  DEFAULT_CLIP_THRESHOLD,
   DEFAULT_SENDER_MAIL_CONFIG,
   DEFAULT_SENSITIVITY,
   DEFAULT_SOUND_THRESHOLD,
-  MAX_CLIP_HOLD_SEC,
-  MAX_CLIP_MIN_SEC,
-  MAX_CLIP_PRE_ROLL_SEC,
-  MAX_CLIP_RETENTION_DAYS,
-  MAX_CLIP_STORAGE_LIMIT_GB,
   MAX_SENSITIVITY,
   MIN_SENSITIVITY,
 } from '~/stores/storage'
@@ -32,13 +20,6 @@ const store = useStorageStore()
 const draft = reactive({
   sensitivity: DEFAULT_SENSITIVITY,
   soundThreshold: DEFAULT_SOUND_THRESHOLD,
-  clipThreshold: DEFAULT_CLIP_THRESHOLD,
-  clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
-  clipHoldSec: DEFAULT_CLIP_HOLD_SEC,
-  clipMinSec: DEFAULT_CLIP_MIN_SEC,
-  clipPreRollSec: DEFAULT_CLIP_PRE_ROLL_SEC,
-  clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
-  clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
 })
 
 const senderDraft = reactive({
@@ -69,26 +50,12 @@ const senderMailChanged = computed(() => JSON.stringify(normalizedSenderMail.val
 function readDraft() {
   draft.sensitivity = store.data.sensitivity
   draft.soundThreshold = store.data.soundThreshold
-  draft.clipThreshold = store.data.clipThreshold
-  draft.clipReleaseThreshold = store.data.clipReleaseThreshold
-  draft.clipHoldSec = store.data.clipHoldSec
-  draft.clipMinSec = store.data.clipMinSec
-  draft.clipPreRollSec = store.data.clipPreRollSec
-  draft.clipRetentionDays = store.data.clipRetentionDays
-  draft.clipStorageLimitGb = store.data.clipStorageLimitGb
   Object.assign(senderDraft, store.data.senderMail)
 }
 
 const hasChanges = computed(() =>
   draft.sensitivity !== store.data.sensitivity
   || draft.soundThreshold !== store.data.soundThreshold
-  || draft.clipThreshold !== store.data.clipThreshold
-  || draft.clipReleaseThreshold !== store.data.clipReleaseThreshold
-  || draft.clipHoldSec !== store.data.clipHoldSec
-  || draft.clipMinSec !== store.data.clipMinSec
-  || draft.clipPreRollSec !== store.data.clipPreRollSec
-  || draft.clipRetentionDays !== store.data.clipRetentionDays
-  || draft.clipStorageLimitGb !== store.data.clipStorageLimitGb
   || senderMailChanged.value,
 )
 
@@ -113,57 +80,6 @@ const soundThreshold = computed({
   },
 })
 
-const clipThreshold = computed({
-  get: () => draft.clipThreshold,
-  set: (value: number | string) => {
-    draft.clipThreshold = clampDraft(value, MIN_SENSITIVITY, MAX_SENSITIVITY)
-    if (draft.clipReleaseThreshold > draft.clipThreshold)
-      draft.clipReleaseThreshold = draft.clipThreshold
-  },
-})
-
-const clipReleaseThreshold = computed({
-  get: () => draft.clipReleaseThreshold,
-  set: (value: number | string) => {
-    draft.clipReleaseThreshold = Math.min(draft.clipThreshold, clampDraft(value, 0, 100))
-  },
-})
-
-const clipHoldSec = computed({
-  get: () => draft.clipHoldSec,
-  set: (value: number | string) => {
-    draft.clipHoldSec = clampDraft(value, 0, MAX_CLIP_HOLD_SEC)
-  },
-})
-
-const clipMinSec = computed({
-  get: () => draft.clipMinSec,
-  set: (value: number | string) => {
-    draft.clipMinSec = clampDraft(value, 0, MAX_CLIP_MIN_SEC)
-  },
-})
-
-const clipPreRollSec = computed({
-  get: () => draft.clipPreRollSec,
-  set: (value: number | string) => {
-    draft.clipPreRollSec = clampDraft(value, 0, MAX_CLIP_PRE_ROLL_SEC)
-  },
-})
-
-const clipRetentionDays = computed({
-  get: () => draft.clipRetentionDays,
-  set: (value: number | string) => {
-    draft.clipRetentionDays = clampDraft(value, 1, MAX_CLIP_RETENTION_DAYS)
-  },
-})
-
-const clipStorageLimitGb = computed({
-  get: () => draft.clipStorageLimitGb,
-  set: (value: number | string) => {
-    draft.clipStorageLimitGb = clampDraft(value, 1, MAX_CLIP_STORAGE_LIMIT_GB)
-  },
-})
-
 function resetSensitivity() {
   draft.sensitivity = DEFAULT_SENSITIVITY
 }
@@ -172,48 +88,18 @@ function resetSoundThreshold() {
   draft.soundThreshold = DEFAULT_SOUND_THRESHOLD
 }
 
-function resetClipThreshold() {
-  draft.clipThreshold = DEFAULT_CLIP_THRESHOLD
-  if (draft.clipReleaseThreshold > draft.clipThreshold)
-    draft.clipReleaseThreshold = draft.clipThreshold
-}
-
-function resetClipReleaseThreshold() {
-  draft.clipReleaseThreshold = Math.min(DEFAULT_CLIP_RELEASE_THRESHOLD, draft.clipThreshold)
-}
-
-function resetClipHoldSec() {
-  draft.clipHoldSec = DEFAULT_CLIP_HOLD_SEC
-}
-
-function resetClipMinSec() {
-  draft.clipMinSec = DEFAULT_CLIP_MIN_SEC
-}
-
-function resetClipPreRollSec() {
-  draft.clipPreRollSec = DEFAULT_CLIP_PRE_ROLL_SEC
-}
-
-function resetClipRetentionDays() {
-  draft.clipRetentionDays = DEFAULT_CLIP_RETENTION_DAYS
-}
-
-function resetClipStorageLimitGb() {
-  draft.clipStorageLimitGb = DEFAULT_CLIP_STORAGE_LIMIT_GB
-}
-
 function saveOptions() {
   store.setData({
     streams: store.data.streams,
     sensitivity: draft.sensitivity,
     soundThreshold: draft.soundThreshold,
-    clipThreshold: draft.clipThreshold,
-    clipReleaseThreshold: draft.clipReleaseThreshold,
-    clipHoldSec: draft.clipHoldSec,
-    clipMinSec: draft.clipMinSec,
-    clipPreRollSec: draft.clipPreRollSec,
-    clipRetentionDays: draft.clipRetentionDays,
-    clipStorageLimitGb: draft.clipStorageLimitGb,
+    clipThreshold: store.data.clipThreshold,
+    clipReleaseThreshold: store.data.clipReleaseThreshold,
+    clipHoldSec: store.data.clipHoldSec,
+    clipMinSec: store.data.clipMinSec,
+    clipPreRollSec: store.data.clipPreRollSec,
+    clipRetentionDays: store.data.clipRetentionDays,
+    clipStorageLimitGb: store.data.clipStorageLimitGb,
     endpoints: store.data.endpoints,
     senderMail: normalizedSenderMail.value,
   })
@@ -224,13 +110,6 @@ watch(
   () => [
     store.data.sensitivity,
     store.data.soundThreshold,
-    store.data.clipThreshold,
-    store.data.clipReleaseThreshold,
-    store.data.clipHoldSec,
-    store.data.clipMinSec,
-    store.data.clipPreRollSec,
-    store.data.clipRetentionDays,
-    store.data.clipStorageLimitGb,
     JSON.stringify(store.data.senderMail),
   ],
   () => {
@@ -325,278 +204,6 @@ onMounted(() => {
         @click="resetSoundThreshold"
       >
         Reset to default ({{ DEFAULT_SOUND_THRESHOLD }}%)
-      </button>
-    </section>
-
-    <h2 class="mt-6 text-base font-medium">
-      Clip recording
-    </h2>
-
-    <section class="mt-3 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-threshold" class="font-medium">
-          Recording start threshold
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipThreshold }}%</span>
-      </div>
-
-      <input
-        id="clip-threshold"
-        v-model="clipThreshold"
-        type="range"
-        :min="MIN_SENSITIVITY"
-        :max="MAX_SENSITIVITY"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>{{ MIN_SENSITIVITY }}% — record almost any motion</span>
-        <span>{{ MAX_SENSITIVITY }}% — only strong motion</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        A background recording starts when video activity reaches this threshold. The cropped area (or the whole
-        frame when no crop is set) is saved as an MP4 clip; audio is included when it is turned on for the stream.
-        Saved as <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipThreshold</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipThreshold"
-      >
-        Reset to default ({{ DEFAULT_CLIP_THRESHOLD }}%)
-      </button>
-    </section>
-
-    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-release-threshold" class="font-medium">
-          Recording stop threshold
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipReleaseThreshold }}%</span>
-      </div>
-
-      <input
-        id="clip-release-threshold"
-        v-model="clipReleaseThreshold"
-        type="range"
-        :min="0"
-        :max="clipThreshold"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>0% — stop only on full calm</span>
-        <span>{{ clipThreshold }}% — cannot exceed start threshold</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        Once activity drops below this threshold the hold timer starts; the clip is closed when the timer runs out.
-        This lower stop threshold gives recording its hysteresis. Saved as
-        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipReleaseThreshold</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipReleaseThreshold"
-      >
-        Reset to default ({{ DEFAULT_CLIP_RELEASE_THRESHOLD }}%)
-      </button>
-    </section>
-
-    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-hold-sec" class="font-medium">
-          Hold recording after drop
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipHoldSec }} s</span>
-      </div>
-
-      <input
-        id="clip-hold-sec"
-        v-model="clipHoldSec"
-        type="range"
-        min="0"
-        :max="MAX_CLIP_HOLD_SEC"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>0 s — stop right at the drop</span>
-        <span>{{ MAX_CLIP_HOLD_SEC }} s</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        How long the current clip keeps recording after activity falls below the stop threshold. If activity rises
-        again during this time, the same clip continues. Saved as
-        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipHoldSec</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipHoldSec"
-      >
-        Reset to default ({{ DEFAULT_CLIP_HOLD_SEC }} s)
-      </button>
-    </section>
-
-    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-pre-roll-sec" class="font-medium">
-          Pre-roll before trigger
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipPreRollSec }} s</span>
-      </div>
-
-      <input
-        id="clip-pre-roll-sec"
-        v-model="clipPreRollSec"
-        type="range"
-        min="0"
-        :max="MAX_CLIP_PRE_ROLL_SEC"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>0 s — start at the trigger</span>
-        <span>{{ MAX_CLIP_PRE_ROLL_SEC }} s (in-RAM buffer)</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        The relay continuously keeps the last 20 seconds of the stream in RAM (as 2-second segments in tmpfs).
-        When recording starts, this many seconds before the trigger are included in the saved clip so the beginning
-        of the motion is not cut off. Saved as
-        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipPreRollSec</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipPreRollSec"
-      >
-        Reset to default ({{ DEFAULT_CLIP_PRE_ROLL_SEC }} s)
-      </button>
-    </section>
-
-    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-min-sec" class="font-medium">
-          Minimum clip duration
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipMinSec }} s</span>
-      </div>
-
-      <input
-        id="clip-min-sec"
-        v-model="clipMinSec"
-        type="range"
-        min="0"
-        :max="MAX_CLIP_MIN_SEC"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>0 s — keep every clip</span>
-        <span>{{ MAX_CLIP_MIN_SEC }} s</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        Clips shorter than this are discarded together with their files and timeline marks. Saved as
-        <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipMinSec</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipMinSec"
-      >
-        Reset to default ({{ DEFAULT_CLIP_MIN_SEC }} s)
-      </button>
-    </section>
-
-    <h2 class="mt-6 text-base font-medium">
-      Clip storage
-    </h2>
-
-    <section class="mt-3 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-retention-days" class="font-medium">
-          Clip retention
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipRetentionDays }} days</span>
-      </div>
-
-      <input
-        id="clip-retention-days"
-        v-model="clipRetentionDays"
-        type="range"
-        min="1"
-        :max="MAX_CLIP_RETENTION_DAYS"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>1 day</span>
-        <span>{{ MAX_CLIP_RETENTION_DAYS }} days</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        Clips older than this are deleted automatically (metadata and files). One value applies to all streams.
-        Saved as <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipRetentionDays</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipRetentionDays"
-      >
-        Reset to default ({{ DEFAULT_CLIP_RETENTION_DAYS }} days)
-      </button>
-    </section>
-
-    <section class="mt-4 border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <label for="clip-storage-limit" class="font-medium">
-          Clip storage limit
-        </label>
-        <span class="text-teal-600 font-medium font-mono dark:text-teal-400">{{ clipStorageLimitGb }} GB</span>
-      </div>
-
-      <input
-        id="clip-storage-limit"
-        v-model="clipStorageLimitGb"
-        type="range"
-        min="1"
-        :max="MAX_CLIP_STORAGE_LIMIT_GB"
-        step="1"
-        class="mt-3 w-full cursor-pointer accent-teal-600"
-      >
-
-      <div class="mt-1 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>1 GB</span>
-        <span>{{ MAX_CLIP_STORAGE_LIMIT_GB }} GB</span>
-      </div>
-
-      <p class="mt-3 text-gray-600 dark:text-gray-300">
-        Total size limit for clip files; when it is exceeded, the oldest clips are removed until the folder fits.
-        Saved as <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">clipStorageLimitGb</code>.
-      </p>
-
-      <button
-        type="button"
-        class="mt-3 cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
-        @click="resetClipStorageLimitGb"
-      >
-        Reset to default ({{ DEFAULT_CLIP_STORAGE_LIMIT_GB }} GB)
       </button>
     </section>
 

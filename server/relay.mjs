@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -27,8 +27,8 @@ const HLS_LIST_SIZE = 6
 const BASE_DIR = path.join(tmpdir(), 'rtsp-lab-streams')
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const ACTIVITY_DB_FILE = path.join(DATA_DIR, 'activity.db')
+// Legacy folder with clips recorded by older versions (read/delete only; recording is disabled)
 const CLIPS_DIR = path.join(DATA_DIR, 'clips')
-let CLIP_RING_DIR = process.env.CLIP_RING_DIR || '/dev/shm/rtsp-lab-clips'
 // Legacy state file from v1.3–v1.4, imported into SQLite once and renamed
 const LEGACY_MONITOR_STATE_FILE = path.join(DATA_DIR, 'monitor-state.json')
 const ACTIVITY_MAX_WINDOW_MS = 60 * 60 * 1000
@@ -56,15 +56,8 @@ const MAX_CLIP_MIN_SEC = 60
 const MAX_CLIP_PRE_ROLL_SEC = 20
 const MAX_CLIP_RETENTION_DAYS = 365
 const MAX_CLIP_STORAGE_LIMIT_GB = 1000
-const CLIP_RETRY_COOLDOWN_MS = 10_000
 const MAX_STREAM_TITLE_LENGTH = 150
 const DEFAULT_SMTP_PORT = 587
-const CLIP_VALIDATE_MIN_ACTIVITY = 0.5
-const CLIP_VALIDATE_MIN_FRAMES = 2
-const RING_SEGMENT_SECONDS = 2
-const RING_SEGMENT_MS = RING_SEGMENT_SECONDS * 1000
-const RING_KEEP_MS = 24_000
-const RING_SCAN_MS = 400
 const DEFAULT_MAX_WIDTH = 1280
 const DEFAULT_AUDIO_BITRATE = '64k'
 
@@ -99,7 +92,7 @@ let dbStatements = null
 const pendingActivity = new Map()
 /** @type {Set<string>} */
 const activeSourceIds = new Set()
-/** Global clip recording and retention settings (from the server config). */
+/** Legacy clip settings (kept in config JSON for backward compatibility; recording is disabled). */
 let clipSettings = {
   clipThreshold: DEFAULT_CLIP_THRESHOLD,
   clipReleaseThreshold: DEFAULT_CLIP_RELEASE_THRESHOLD,
@@ -109,9 +102,6 @@ let clipSettings = {
   clipRetentionDays: DEFAULT_CLIP_RETENTION_DAYS,
   clipStorageLimitGb: DEFAULT_CLIP_STORAGE_LIMIT_GB,
 }
-let clipMaintenanceRunning = false
-let ringScanRunning = false
-let ringScanTimer = null
 /** @type {ReturnType<typeof setInterval> | null>} */
 let activityFlushTimer = null
 /** @type {ReturnType<typeof setInterval> | null>} */
@@ -689,7 +679,7 @@ function sanitizeActivityPoints(raw) {
   return [...bySecond.values()].sort((a, b) => a[0] - b[0])
 }
 
-function buildMonitorArgs(url, hasAudio, crop = null, ringDir = null) {
+function buildMonitorArgs(url, hasAudio, crop = null) {
   const analysisFilters = ['format=gray']
   if (crop)
     analysisFilters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
@@ -738,62 +728,6 @@ function buildMonitorArgs(url, hasAudio, crop = null, ringDir = null) {
       '-f',
       's16le',
       'pipe:3',
-    )
-  }
-  if (ringDir) {
-    const recordingFilters = []
-    if (crop)
-      recordingFilters.push(`crop=iw*${crop.w}:ih*${crop.h}:iw*${crop.x}:ih*${crop.y}`)
-    recordingFilters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
-    args.push(
-      '-map',
-      '0:v:0',
-      '-vf',
-      recordingFilters.join(','),
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-tune',
-      'zerolatency',
-      '-crf',
-      '28',
-      '-pix_fmt',
-      'yuv420p',
-      '-force_key_frames',
-      `expr:gte(t,n_forced*${RING_SEGMENT_SECONDS})`,
-    )
-    if (hasAudio) {
-      args.push(
-        '-map',
-        '0:a:0',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '96k',
-        '-ac',
-        '1',
-        '-ar',
-        '44100',
-      )
-    }
-    else {
-      args.push('-an')
-    }
-    args.push(
-      '-flush_packets',
-      '1',
-      '-f',
-      'segment',
-      '-segment_time',
-      String(RING_SEGMENT_SECONDS),
-      '-segment_format',
-      'mpegts',
-      '-reset_timestamps',
-      '1',
-      '-strftime',
-      '1',
-      path.join(ringDir, 'seg-%Y%m%d-%H%M%S.ts'),
     )
   }
   return args
@@ -856,34 +790,7 @@ function onMonitorData(monitor, chunk) {
     const score = monitorActivityPercent(monitor.prevFrame, frame)
     monitor.prevFrame = frame
     addMonitorPoint(monitor, score)
-    handleClipActivity(monitor, score)
   }
-}
-
-function parseSegmentStart(filename) {
-  const match = /^seg-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.ts$/.exec(filename)
-  if (!match)
-    return null
-  return new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]),
-    Number(match[4]),
-    Number(match[5]),
-    Number(match[6]),
-  ).getTime()
-}
-
-function stopRingRecorder(monitor, immediateFinalize = true) {
-  const oldDir = monitor.ringDir
-  const hadRecording = Boolean(monitor.recording)
-  monitor.ringDir = null
-  monitor.ringSegments = []
-  monitor.seenSegments = new Set()
-  const pending = stopMonitorRecording(monitor, immediateFinalize)
-  if (oldDir && !hadRecording)
-    rm(oldDir, { recursive: true, force: true }).catch(() => {})
-  return pending
 }
 
 async function pauseMonitorForSource(url, holder) {
@@ -904,7 +811,6 @@ async function pauseMonitorForSource(url, holder) {
   }
   while (monitor.probing)
     await delay(100)
-  stopRingRecorder(monitor, true)
   const proc = monitor.proc
   monitor.proc = null
   if (proc && proc.exitCode === null) {
@@ -940,454 +846,6 @@ function resumeMonitorForSource(url, holder) {
   monitor.restartTimer.unref?.()
 }
 
-async function scanMonitorRing(monitor) {
-  const ringDir = monitor.ringDir
-  if (!ringDir)
-    return
-  let entries
-  try {
-    entries = await readdir(ringDir)
-  }
-  catch {
-    return
-  }
-  const files = entries.filter(name => /^seg-\d{8}-\d{6}\.ts$/.test(name)).sort()
-  if (files.length < 2)
-    return
-  const completed = files.slice(0, -1)
-  for (const filename of completed) {
-    if (monitor.seenSegments.has(filename))
-      continue
-    const filePath = path.join(ringDir, filename)
-    let info
-    try {
-      info = await stat(filePath)
-    }
-    catch {
-      continue
-    }
-    if (!info.isFile() || info.size <= 0)
-      continue
-    const startTime = parseSegmentStart(filename) ?? Math.round(info.mtimeMs - RING_SEGMENT_MS)
-    const segment = { filename, filePath, startTime }
-    monitor.seenSegments.add(filename)
-    monitor.ringSegments.push(segment)
-    const rec = monitor.recording
-    if (rec && rec.ringDir === ringDir && !rec.finalized)
-      rec.segments.add(filename)
-  }
-  const rec = monitor.recording
-  const cutoff = Date.now() - RING_KEEP_MS
-  const kept = []
-  const finalizing = monitor.finalizingRingDir === ringDir
-  for (const segment of monitor.ringSegments) {
-    const referenced = Boolean(
-      (rec && rec.ringDir === ringDir && !rec.finalized && rec.segments.has(segment.filename)) || finalizing,
-    )
-    if (!referenced && segment.startTime < cutoff) {
-      rm(segment.filePath, { force: true }).catch(() => {})
-      monitor.seenSegments.delete(segment.filename)
-      continue
-    }
-    kept.push(segment)
-  }
-  monitor.ringSegments = kept
-}
-
-async function scanAllRings() {
-  if (ringScanRunning || monitorsStopping)
-    return
-  ringScanRunning = true
-  try {
-    for (const monitor of monitors.values())
-      await scanMonitorRing(monitor)
-  }
-  finally {
-    ringScanRunning = false
-  }
-}
-
-function handleClipActivity(monitor, score) {
-  if (!monitor || monitor.stopping || monitorsStopping)
-    return
-  const rec = monitor.recording
-  if (!rec) {
-    if (score >= clipSettings.clipThreshold && Date.now() >= (monitor.recordingCooldownUntil || 0))
-      startClipRecording(monitor)
-    return
-  }
-  if (rec.stopRequested)
-    return
-  const now = Date.now()
-  // Reaching the start threshold again (or rising above the release threshold) restarts
-  // the hold countdown, so the clip keeps recording until the next sustained drop.
-  if (score >= clipSettings.clipThreshold) {
-    rec.holdStart = null
-    return
-  }
-  if (score < clipSettings.clipReleaseThreshold) {
-    if (!rec.holdStart)
-      rec.holdStart = now
-    if (now - rec.holdStart >= clipSettings.clipHoldSec * 1000)
-      stopClipRecording(monitor)
-  }
-  else {
-    rec.holdStart = null
-  }
-}
-
-function startClipRecording(monitor) {
-  if (monitor.recording || monitor.stopping || monitorsStopping || !monitor.ringDir)
-    return
-  const now = Date.now()
-  const preRollMs = Math.min(MAX_CLIP_PRE_ROLL_SEC, Math.max(0, clipSettings.clipPreRollSec)) * 1000
-  const preRoll = monitor.ringSegments
-    .filter(segment => segment.startTime <= now && segment.startTime + RING_SEGMENT_MS > now - preRollMs)
-    .sort((a, b) => a.startTime - b.startTime)
-  const startedAt = preRoll.length ? preRoll[0].startTime : now
-  const filename = `${monitor.key}-${startedAt}.mp4`
-  const rec = {
-    id: null,
-    filename,
-    filePath: path.join(CLIPS_DIR, filename),
-    ringDir: monitor.ringDir,
-    segments: new Set(preRoll.map(segment => segment.filename)),
-    startedAt,
-    endedAt: null,
-    stopRequested: false,
-    holdStart: null,
-    finalized: false,
-    finalizeTimer: null,
-    finished: null,
-    resolveFinished: null,
-  }
-  rec.finished = new Promise((resolve) => {
-    rec.resolveFinished = resolve
-  })
-  monitor.recording = rec
-}
-
-function stopClipRecording(monitor, immediate = false) {
-  const rec = monitor.recording
-  if (!rec)
-    return null
-  if (rec.stopRequested)
-    return rec.finished
-  rec.stopRequested = true
-  rec.endedAt = Date.now()
-  rec.holdStart = null
-  if (immediate) {
-    void finalizeClip(monitor, rec)
-  }
-  else {
-    rec.finalizeTimer = setTimeout(() => {
-      rec.finalizeTimer = null
-      void finalizeClip(monitor, rec)
-    }, RING_SEGMENT_MS + 800)
-    rec.finalizeTimer.unref?.()
-  }
-  return rec.finished
-}
-
-function clipThumbFilename(clipPath) {
-  return `${path.basename(clipPath, path.extname(clipPath))}.jpg`
-}
-
-function runClipThumbnail(filePath, thumbPath, durationMs) {
-  return new Promise((resolve) => {
-    const seek = Math.max(0, Math.min(500, durationMs / 2)) / 1000
-    const args = [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-y',
-      '-i',
-      filePath,
-      '-ss',
-      String(seek),
-      '-frames:v',
-      '1',
-      '-vf',
-      'scale=\'min(320,iw)\':-2',
-      '-q:v',
-      '4',
-      thumbPath,
-    ]
-    let proc
-    try {
-      proc = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
-    }
-    catch {
-      resolve(false)
-      return
-    }
-    let done = false
-    let timer = null
-    const finish = (ok) => {
-      if (done)
-        return
-      done = true
-      if (timer)
-        clearTimeout(timer)
-      resolve(ok)
-    }
-    timer = setTimeout(() => {
-      if (proc.exitCode === null)
-        killQuietly(proc)
-      finish(false)
-    }, 10_000)
-    timer.unref?.()
-    proc.on('error', () => finish(false))
-    proc.on('close', code => finish(code === 0))
-  })
-}
-
-async function generateClipThumbnail(filePath, thumbPath, durationMs) {
-  const ok = await runClipThumbnail(filePath, thumbPath, durationMs)
-  if (!ok) {
-    await rm(thumbPath, { force: true }).catch(() => {})
-    return false
-  }
-  try {
-    const info = await stat(thumbPath)
-    if (!info.isFile() || info.size <= 0) {
-      await rm(thumbPath, { force: true }).catch(() => {})
-      return false
-    }
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
-function normalizedMotionPercent(prev, cur) {
-  const size = MONITOR_FRAME_SIZE
-  let sumPrev = 0
-  let sumCur = 0
-  for (let i = 0; i < size; i++) {
-    sumPrev += prev[i]
-    sumCur += cur[i]
-  }
-  const meanPrev = sumPrev / size
-  const meanCur = sumCur / size
-  let changed = 0
-  for (let i = 0; i < size; i++) {
-    const delta = (cur[i] - meanCur) - (prev[i] - meanPrev)
-    if (Math.abs(delta) > MONITOR_PIXEL_DELTA)
-      changed++
-  }
-  return (changed / size) * 100
-}
-
-function validateClipMotion(filePath) {
-  return new Promise((resolve) => {
-    const args = [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-i',
-      filePath,
-      '-vf',
-      `fps=1,scale=${MONITOR_WIDTH}:${MONITOR_HEIGHT},format=gray`,
-      '-f',
-      'rawvideo',
-      '-pix_fmt',
-      'gray',
-      'pipe:1',
-    ]
-    let proc
-    try {
-      proc = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-    }
-    catch {
-      resolve(false)
-      return
-    }
-    let chunk = Buffer.alloc(0)
-    let prev = null
-    let activeFrames = 0
-    let done = false
-    let timer = null
-    const finish = (ok) => {
-      if (done)
-        return
-      done = true
-      if (timer)
-        clearTimeout(timer)
-      resolve(ok)
-    }
-    timer = setTimeout(() => {
-      if (proc.exitCode === null)
-        killQuietly(proc)
-      finish(false)
-    }, 20_000)
-    timer.unref?.()
-    proc.stdout.on('data', (data) => {
-      chunk = chunk.length ? Buffer.concat([chunk, data]) : data
-      while (chunk.length >= MONITOR_FRAME_SIZE) {
-        const frame = chunk.subarray(0, MONITOR_FRAME_SIZE)
-        chunk = chunk.length === MONITOR_FRAME_SIZE ? Buffer.alloc(0) : Buffer.from(chunk.subarray(MONITOR_FRAME_SIZE))
-        if (prev) {
-          const score = normalizedMotionPercent(prev, frame)
-          if (score >= CLIP_VALIDATE_MIN_ACTIVITY)
-            activeFrames++
-        }
-        prev = Buffer.from(frame)
-      }
-    })
-    proc.on('error', () => finish(false))
-    proc.on('close', code => finish(code === 0 && activeFrames >= CLIP_VALIDATE_MIN_FRAMES))
-  })
-}
-
-function runConcatSegments(segmentPaths, listPath, outPath) {
-  return new Promise((resolve) => {
-    const content = `${segmentPaths.map(filePath => `file '${filePath}'`).join('\n')}\n`
-    writeFile(listPath, content, 'utf8').then(() => {
-      let proc
-      try {
-        proc = spawn(FFMPEG, [
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-y',
-          '-f',
-          'concat',
-          '-safe',
-          '0',
-          '-i',
-          listPath,
-          '-c',
-          'copy',
-          '-movflags',
-          '+faststart',
-          outPath,
-        ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
-      }
-      catch {
-        resolve(false)
-        return
-      }
-      let done = false
-      let timer = null
-      const finish = (ok) => {
-        if (done)
-          return
-        done = true
-        if (timer)
-          clearTimeout(timer)
-        resolve(ok)
-      }
-      timer = setTimeout(() => {
-        if (proc.exitCode === null)
-          killQuietly(proc)
-        finish(false)
-      }, 30_000)
-      timer.unref?.()
-      proc.on('error', () => finish(false))
-      proc.on('close', code => finish(code === 0))
-    }).catch(() => resolve(false))
-  })
-}
-
-async function finalizeClip(monitor, rec) {
-  if (rec.finalized)
-    return
-  rec.finalized = true
-  if (rec.finalizeTimer) {
-    clearTimeout(rec.finalizeTimer)
-    rec.finalizeTimer = null
-  }
-  if (monitor.recording === rec)
-    monitor.recording = null
-  const endedAt = rec.endedAt || Date.now()
-  if (!rec.stopRequested)
-    monitor.recordingCooldownUntil = Date.now() + CLIP_RETRY_COOLDOWN_MS
-  const cleanupRingDir = Boolean(rec.ringDir) && rec.ringDir !== monitor.ringDir
-  const thumbFilename = clipThumbFilename(rec.filePath)
-  if (rec.ringDir)
-    monitor.finalizingRingDir = rec.ringDir
-  try {
-    if (dbStatements) {
-      const segments = []
-      for (const filename of rec.segments) {
-        const startTime = parseSegmentStart(filename)
-        if (startTime === null || startTime > endedAt)
-          continue
-        const filePath = path.join(rec.ringDir || CLIP_RING_DIR, filename)
-        try {
-          const info = await stat(filePath)
-          if (info.isFile() && info.size > 0)
-            segments.push({ filename, filePath, startTime })
-        }
-        catch {}
-      }
-      segments.sort((a, b) => a.startTime - b.startTime)
-      let sizeBytes = 0
-      let durationMs = 0
-      let firstStart = rec.startedAt
-      let ok = false
-      if (segments.length) {
-        const listPath = path.join(CLIPS_DIR, `.concat-${monitor.key}-${Date.now()}.txt`)
-        ok = await runConcatSegments(segments.map(segment => segment.filePath), listPath, rec.filePath)
-        await rm(listPath, { force: true }).catch(() => {})
-        if (ok) {
-          try {
-            const info = await stat(rec.filePath)
-            sizeBytes = info.size
-          }
-          catch {
-            ok = false
-          }
-        }
-        firstStart = segments[0].startTime
-        durationMs = Math.max(0, segments[segments.length - 1].startTime + RING_SEGMENT_MS - firstStart)
-      }
-      let hasMotion = false
-      if (ok && sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000)
-        hasMotion = await validateClipMotion(rec.filePath)
-      const keep = ok && sizeBytes > 0 && durationMs >= clipSettings.clipMinSec * 1000 && hasMotion
-      if (keep) {
-        let thumbPath = null
-        if (await generateClipThumbnail(rec.filePath, path.join(CLIPS_DIR, thumbFilename), durationMs))
-          thumbPath = thumbFilename
-        dbStatements.insertCompletedClip.run(
-          monitor.key,
-          firstStart,
-          firstStart + durationMs,
-          rec.filename,
-          thumbPath,
-          durationMs,
-          sizeBytes,
-          Date.now(),
-        )
-      }
-      else {
-        await rm(rec.filePath, { force: true }).catch(() => {})
-        await rm(path.join(CLIPS_DIR, thumbFilename), { force: true }).catch(() => {})
-      }
-    }
-  }
-  catch (err) {
-    console.error('[clips] failed to finalize clip:', err.message)
-  }
-  finally {
-    if (monitor.finalizingRingDir === rec.ringDir)
-      monitor.finalizingRingDir = null
-    if (cleanupRingDir && rec.ringDir)
-      await rm(rec.ringDir, { recursive: true, force: true }).catch(() => {})
-    rec.resolveFinished?.()
-    enforceClipLimits().catch(() => {})
-  }
-}
-
-function stopMonitorRecording(monitor, immediate = false) {
-  if (!monitor || !monitor.recording)
-    return null
-  return stopClipRecording(monitor, immediate)
-}
-
 function onMonitorAudioData(monitor, chunk) {
   if (!chunk || !chunk.length)
     return
@@ -1404,7 +862,6 @@ function onMonitorAudioData(monitor, chunk) {
 function scheduleMonitorRestart(monitor, message) {
   if (monitor.stopping || monitorsStopping || monitor.paused)
     return
-  stopRingRecorder(monitor, true)
   monitor.status = 'error'
   monitor.error = message
   monitor.prevFrame = null
@@ -1456,26 +913,9 @@ async function startMonitorProcess(monitor) {
   if (monitor.stopping || monitorsStopping || monitor.paused)
     return
 
-  const ringDir = path.join(CLIP_RING_DIR, `${monitor.key}-${Date.now()}`)
-  try {
-    await mkdir(ringDir, { recursive: true })
-  }
-  catch (err) {
-    scheduleMonitorRestart(monitor, `Failed to create ring directory: ${err.message}`)
-    return
-  }
-  if (monitor.stopping || monitorsStopping || monitor.paused) {
-    await rm(ringDir, { recursive: true, force: true }).catch(() => {})
-    return
-  }
-  monitor.ringDir = ringDir
-  monitor.ringSegments = []
-  monitor.seenSegments = new Set()
-  monitor.finalizingRingDir = null
-
   let proc
   try {
-    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio, monitor.crop, ringDir), {
+    proc = spawn(FFMPEG, buildMonitorArgs(monitor.url, withAudio, monitor.crop), {
       windowsHide: true,
       stdio: withAudio ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
     })
@@ -1522,7 +962,6 @@ async function startMonitorProcess(monitor) {
 function restartMonitorProcess(monitor) {
   if (monitor.stopping || monitorsStopping)
     return
-  stopRingRecorder(monitor, true)
   if (monitor.restartTimer) {
     clearTimeout(monitor.restartTimer)
     monitor.restartTimer = null
@@ -1568,14 +1007,8 @@ function ensureMonitor(entry) {
       hasAudio: null,
       stderr: [],
       stopping: false,
-      recording: null,
-      recordingCooldownUntil: 0,
       paused: false,
       pausedBy: new Set(),
-      ringDir: null,
-      ringSegments: [],
-      seenSegments: new Set(),
-      finalizingRingDir: null,
     }
     monitors.set(key, monitor)
     startMonitorProcess(monitor)
@@ -1605,7 +1038,6 @@ function stopMonitor(key) {
   if (!monitor)
     return
   monitor.stopping = true
-  stopRingRecorder(monitor, true)
   if (monitor.restartTimer) {
     clearTimeout(monitor.restartTimer)
     monitor.restartTimer = null
@@ -1838,20 +1270,6 @@ function prepareDbStatements() {
       VALUES (1, ?, ?)
       ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
     `),
-    insertClip: db.prepare(`
-      INSERT INTO clips (source_id, started_at, path, status, created_at)
-      VALUES (?, ?, ?, 'recording', ?)
-    `),
-    insertCompletedClip: db.prepare(`
-      INSERT INTO clips (source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'completed', ?)
-    `),
-    finalizeClip: db.prepare(`
-      UPDATE clips
-      SET started_at = ?, ended_at = ?, duration_ms = ?, size_bytes = ?, status = ?, thumb_path = ?
-      WHERE id = ?
-    `),
-    updateClipThumb: db.prepare('UPDATE clips SET thumb_path = ? WHERE id = ?'),
     deleteClip: db.prepare('DELETE FROM clips WHERE id = ?'),
     selectClipById: db.prepare('SELECT id, source_id, started_at, ended_at, path, thumb_path, duration_ms, size_bytes, status FROM clips WHERE id = ?'),
     selectClipsBySourceRange: db.prepare(`
@@ -1866,25 +1284,8 @@ function prepareDbStatements() {
       WHERE started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
       ORDER BY started_at
     `),
-    selectClipsWithoutThumb: db.prepare(`
-      SELECT id, path, duration_ms FROM clips
-      WHERE status = 'completed' AND (thumb_path IS NULL OR thumb_path = '')
-      ORDER BY started_at
-    `),
     selectSourceClipPaths: db.prepare('SELECT id, path, thumb_path, status FROM clips WHERE source_id = ?'),
     deleteSourceClips: db.prepare('DELETE FROM clips WHERE source_id = ?'),
-    selectRecordingClips: db.prepare('SELECT id, source_id, started_at, path FROM clips WHERE status = \'recording\''),
-    selectExpiredClips: db.prepare(`
-      SELECT id, path, thumb_path FROM clips
-      WHERE status != 'recording' AND started_at < ?
-      ORDER BY started_at
-    `),
-    selectClipStorageOrder: db.prepare(`
-      SELECT id, path, thumb_path, size_bytes FROM clips
-      WHERE status != 'recording'
-      ORDER BY started_at
-    `),
-    selectClipTotalBytes: db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS bytes FROM clips'),
     selectClipStats: db.prepare(`
       SELECT COUNT(*) AS count,
              COALESCE(SUM(size_bytes), 0) AS bytes,
@@ -1946,7 +1347,6 @@ function purgeOldActivity() {
   catch (err) {
     console.error('[activity] retention cleanup failed:', err.message)
   }
-  enforceClipLimits().catch(() => {})
 }
 
 async function removeClipRow(row) {
@@ -1960,89 +1360,6 @@ async function removeClipRow(row) {
     await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
   if (row.thumb_path)
     await rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
-}
-
-async function backfillClipThumbnails() {
-  if (!dbStatements)
-    return
-  try {
-    for (const row of dbStatements.selectClipsWithoutThumb.all()) {
-      const filePath = path.join(CLIPS_DIR, path.basename(row.path))
-      const thumbFilename = clipThumbFilename(row.path)
-      if (await generateClipThumbnail(filePath, path.join(CLIPS_DIR, thumbFilename), row.duration_ms || 1000))
-        dbStatements.updateClipThumb.run(thumbFilename, row.id)
-    }
-  }
-  catch (err) {
-    console.error('[clips] failed to generate thumbnails:', err.message)
-  }
-}
-
-async function reconcileRecordingClips() {
-  if (!dbStatements)
-    return
-  try {
-    const rows = dbStatements.selectRecordingClips.all()
-    for (const row of rows) {
-      const filePath = path.join(CLIPS_DIR, path.basename(row.path))
-      let info = null
-      try {
-        info = await stat(filePath)
-      }
-      catch {}
-      if (!info || !info.isFile() || info.size <= 0) {
-        await removeClipRow(row)
-        continue
-      }
-      const endedAt = Math.max(row.started_at, Math.min(Date.now(), info.mtimeMs))
-      const durationMs = Math.max(0, endedAt - row.started_at)
-      if (durationMs < clipSettings.clipMinSec * 1000) {
-        await removeClipRow(row)
-        continue
-      }
-      const thumbFilename = clipThumbFilename(row.path)
-      const thumbPath = await generateClipThumbnail(filePath, path.join(CLIPS_DIR, thumbFilename), durationMs)
-        ? thumbFilename
-        : null
-      dbStatements.finalizeClip.run(row.started_at, endedAt, durationMs, info.size, 'completed', thumbPath, row.id)
-    }
-  }
-  catch (err) {
-    console.error('[clips] failed to reconcile recordings:', err.message)
-  }
-}
-
-async function enforceClipLimits() {
-  if (!dbStatements || clipMaintenanceRunning)
-    return
-  clipMaintenanceRunning = true
-  try {
-    const retentionMs = clipSettings.clipRetentionDays * 24 * 60 * 60 * 1000
-    const expired = dbStatements.selectExpiredClips.all(Date.now() - retentionMs)
-    for (const row of expired)
-      await removeClipRow(row)
-    const limitBytes = clipSettings.clipStorageLimitGb * 1024 ** 3
-    let total = Number(dbStatements.selectClipTotalBytes.get()?.bytes || 0)
-    if (total > limitBytes) {
-      for (const row of dbStatements.selectClipStorageOrder.all()) {
-        if (total <= limitBytes)
-          break
-        const changes = dbStatements.deleteClip.run(row.id).changes
-        if (!changes)
-          continue
-        total -= Number(row.size_bytes || 0)
-        await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
-        if (row.thumb_path)
-          await rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
-      }
-    }
-  }
-  catch (err) {
-    console.error('[clips] retention cleanup failed:', err.message)
-  }
-  finally {
-    clipMaintenanceRunning = false
-  }
 }
 
 function clampPercent(value, fallback) {
@@ -2240,7 +1557,6 @@ async function saveAppConfig(rawConfig) {
   const now = Date.now()
   dbStatements.upsertConfig.run(JSON.stringify(config), now)
   syncMonitors(deriveEntriesFromConfig(config))
-  enforceClipLimits().catch(() => {})
   return {
     config,
     updatedAt: now,
@@ -2291,15 +1607,6 @@ async function migrateLegacyMonitorState() {
 
 async function initMonitorStorage() {
   await mkdir(DATA_DIR, { recursive: true })
-  await mkdir(CLIPS_DIR, { recursive: true })
-  try {
-    await mkdir(CLIP_RING_DIR, { recursive: true })
-  }
-  catch {
-    CLIP_RING_DIR = path.join(DATA_DIR, 'ring')
-  }
-  await rm(CLIP_RING_DIR, { recursive: true, force: true }).catch(() => {})
-  await mkdir(CLIP_RING_DIR, { recursive: true })
   db = new DatabaseSync(ACTIVITY_DB_FILE)
   initSchema()
   prepareDbStatements()
@@ -2314,20 +1621,13 @@ async function initMonitorStorage() {
   else {
     entries = dbStatements.selectSources.all().map(row => ({ source: row.source, audio: Boolean(row.audio_enabled) }))
   }
-  await reconcileRecordingClips()
   syncMonitors(entries)
   purgeOldActivity()
-  enforceClipLimits().catch(() => {})
-  void backfillClipThumbnails()
 
   activityFlushTimer = setInterval(flushActivity, ACTIVITY_FLUSH_MS)
   activityFlushTimer.unref?.()
   activityMaintenanceTimer = setInterval(purgeOldActivity, ACTIVITY_MAINTENANCE_MS)
   activityMaintenanceTimer.unref?.()
-  ringScanTimer = setInterval(() => {
-    void scanAllRings()
-  }, RING_SCAN_MS)
-  ringScanTimer.unref?.()
 }
 
 async function applyMonitorConfig(rawSources) {
@@ -2623,15 +1923,8 @@ async function getStorageStats() {
   }
   catch {}
   const clipStats = dbStatements.selectClipStats.get()
-  let activeBytes = 0
-  let recording = 0
-  for (const monitor of monitors.values()) {
-    const rec = monitor.recording
-    if (!rec)
-      continue
-    recording++
-    activeBytes += await getFileSize(rec.filePath)
-  }
+  const activeBytes = 0
+  const recording = 0
   const clipCount = Number(clipStats?.count || 0)
   const clipBytes = Number(clipStats?.bytes || 0) + activeBytes
   return {
@@ -2663,12 +1956,8 @@ async function getStorageStats() {
 export async function stopAllMonitors() {
   monitorsStopping = true
   activeSourceIds.clear()
-  const recordingPromises = []
   for (const monitor of monitors.values()) {
     monitor.stopping = true
-    const pending = stopRingRecorder(monitor, true)
-    if (pending)
-      recordingPromises.push(pending)
     if (monitor.restartTimer) {
       clearTimeout(monitor.restartTimer)
       monitor.restartTimer = null
@@ -2676,12 +1965,6 @@ export async function stopAllMonitors() {
     if (monitor.proc && monitor.proc.exitCode === null)
       killQuietly(monitor.proc)
     monitor.proc = null
-  }
-  if (recordingPromises.length)
-    await Promise.race([Promise.allSettled(recordingPromises), delay(6000)])
-  if (ringScanTimer) {
-    clearInterval(ringScanTimer)
-    ringScanTimer = null
   }
   if (activityFlushTimer) {
     clearInterval(activityFlushTimer)
@@ -2709,13 +1992,7 @@ export function killAllMonitorsSync() {
     monitor.stopping = true
     if (monitor.restartTimer)
       clearTimeout(monitor.restartTimer)
-    if (monitor.recording?.finalizeTimer)
-      clearTimeout(monitor.recording.finalizeTimer)
     killQuietly(monitor.proc)
-  }
-  if (ringScanTimer) {
-    clearInterval(ringScanTimer)
-    ringScanTimer = null
   }
 }
 

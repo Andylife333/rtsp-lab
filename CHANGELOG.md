@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.19.0] - 2026-12-24
+
+### Removed
+
+- **Stream clip recording is disabled in the app**: background monitors now only analyze video activity and sound level (raw frame/audio pipes) and no longer write encoded MPEG-TS segments, keep the in-RAM ring buffer, concatenate/validate clips, generate clip thumbnails, or enforce clip retention/storage limits. `CLIP_RING_DIR` and `shm_size` were removed from `docker-compose.yml`.
+- **Clip recording and storage controls** were removed from the Options page. Legacy clip settings fields remain in the config JSON for backward compatibility.
+- Existing clips recorded by older versions remain readable/deletable in the timeline and APIs until folder-based video display is implemented.
+
 ## [1.18.0] - 2026-12-24
 
 ### Added
@@ -415,6 +423,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.19.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.19.0
 [1.18.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.18.0
 [1.17.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.17.0
 [1.16.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.16.1
