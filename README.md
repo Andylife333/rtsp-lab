@@ -323,6 +323,7 @@ data/               runtime data (ignored by git): activity.db (SQLite: config, 
 server/
   relay.mjs         RTSP → HLS relay + background monitors + SQLite storage (middleware + API)
   index.mjs         standalone server: dist/ + relay
+python-dvr/         vendored Python DVR-IP/NetSurveillance library and tools (source, docs, examples; without .git)
 scripts/
   sync-version.mjs  generates src/generated/app-version.ts from package.json and CHANGELOG.md
 locales/            translations (en) — loaded automatically

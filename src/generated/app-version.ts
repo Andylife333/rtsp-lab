@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.19.0'
+export const APP_VERSION = '1.20.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.20.0',
+    date: '2026-12-24',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Vendored the python-dvr/ library (DVR-IP / NetSurveillance / Xiongmai client, sync and asyncio implementations, standalone tools, docs and examples) into the repository for the upcoming Python-based video recorder work. The nested .git directory and __pycache__ are not included; the original folder at C:\\CameraX6\\python-dvr was left untouched. python-dvr is excluded from the main Docker build context.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.19.0',
     date: '2026-12-24',
