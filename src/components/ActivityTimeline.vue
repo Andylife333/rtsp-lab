@@ -41,6 +41,7 @@ const audioPoints = ref<Array<[number, number]>>([])
 const clips = ref<ClipInterval[]>([])
 const selectedClip = ref<ClipInterval | null>(null)
 const transcodeSelectedClip = ref(false)
+const clipVideoEl = ref<HTMLVideoElement | null>(null)
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'paused' | 'error'>('inactive')
 const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
@@ -211,6 +212,22 @@ function onSelectedClipVideoError() {
   if (!transcodeSelectedClip.value)
     transcodeSelectedClip.value = true
 }
+
+async function playSelectedClip() {
+  await nextTick()
+  const video = clipVideoEl.value
+  if (!video)
+    return
+  try {
+    await video.play()
+  }
+  catch {}
+}
+
+watch([() => selectedClip.value?.id, transcodeSelectedClip], () => {
+  if (selectedClip.value)
+    void playSelectedClip()
+})
 
 function closeClipModal() {
   transcodeSelectedClip.value = false
@@ -863,8 +880,11 @@ onBeforeUnmount(() => {
           </div>
           <video
             :key="`${selectedClip.id}-${transcodeSelectedClip ? 'transcoded' : 'direct'}`"
+            ref="clipVideoEl"
             :src="selectedClipUrl"
             controls
+            autoplay
+            playsinline
             class="block max-h-[75vh] w-full bg-black"
             @error="onSelectedClipVideoError"
           />

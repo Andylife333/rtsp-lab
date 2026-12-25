@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.1'
+export const APP_VERSION = '1.23.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.2',
+    date: '2026-12-25',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Event rows now show a single metadata line Source · HH:MM:SS · duration (the "Video clip" label was removed).',
+          'Event thumbnails show a video icon in the top-right corner and a speaker icon in the bottom-right corner when the recording has audio (hasAudio from meta.json).',
+          'Opening a video modal (Events or horizontal timeline) starts playback automatically.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.1',
     date: '2026-12-25',

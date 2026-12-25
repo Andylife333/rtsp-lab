@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.2] - 2026-12-25
+
+### Changed
+
+- Event rows now show a single metadata line `Source · HH:MM:SS · duration` (the "Video clip" label was removed).
+- Event thumbnails show a video icon in the top-right corner and a speaker icon in the bottom-right corner when the recording has audio (`hasAudio` from `meta.json`).
+- Opening a video modal (Events or horizontal timeline) starts playback automatically.
+
 ## [1.23.1] - 2026-12-25
 
 ### Fixed
@@ -475,6 +483,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.2
 [1.23.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.1
 [1.23.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.0
 [1.22.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.22.0

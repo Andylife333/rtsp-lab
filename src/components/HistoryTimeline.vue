@@ -28,6 +28,7 @@ interface ClipEvent {
   durationMs: number
   sizeBytes: number
   status: string
+  hasAudio?: boolean
   thumbnailUrl: string | null
   videoUrl: string
 }
@@ -74,6 +75,7 @@ const events = ref<ClipEvent[]>([])
 const eventsError = ref('')
 const selectedEvent = ref<ClipEvent | null>(null)
 const transcodeSelectedEvent = ref(false)
+const eventVideoEl = ref<HTMLVideoElement | null>(null)
 const thumbFailed = ref<Record<string, boolean>>({})
 const deletingIds = ref<Record<string, boolean>>({})
 const archiveJob = ref<ArchiveJob | null>(null)
@@ -272,6 +274,22 @@ function onSelectedEventVideoError() {
   if (!transcodeSelectedEvent.value)
     transcodeSelectedEvent.value = true
 }
+
+async function playSelectedEventVideo() {
+  await nextTick()
+  const video = eventVideoEl.value
+  if (!video)
+    return
+  try {
+    await video.play()
+  }
+  catch {}
+}
+
+watch([() => selectedEvent.value?.clipId, transcodeSelectedEvent], () => {
+  if (selectedEvent.value)
+    void playSelectedEventVideo()
+})
 
 function calendarCellStyle(cell: CalendarCell) {
   const day = calendarDays.value[cell.key]
@@ -918,7 +936,7 @@ onBeforeUnmount(() => {
             <div class="flex gap-3">
               <button
                 type="button"
-                class="h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 rounded bg-gray-500/10 dark:border-gray-700"
+                class="relative h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 rounded bg-gray-500/10 dark:border-gray-700"
                 :title="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
                 :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
                 @click="openEvent(event)"
@@ -937,12 +955,25 @@ onBeforeUnmount(() => {
                 >
                   {{ event.status === 'recording' ? 'REC' : 'No preview' }}
                 </span>
+                <span class="pointer-events-none absolute right-1 top-1 h-5 w-5 inline-flex items-center justify-center rounded bg-black/60 text-white">
+                  <span class="i-carbon-video block text-sm" />
+                </span>
+                <span
+                  v-if="event.hasAudio"
+                  class="pointer-events-none absolute bottom-1 right-1 h-5 w-5 inline-flex items-center justify-center rounded bg-black/60 text-white"
+                >
+                  <span class="i-carbon-volume-up block text-sm" />
+                </span>
               </button>
               <div class="min-w-0 flex-1">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex flex-wrap items-baseline gap-2">
-                    <span class="font-medium">{{ event.type === 'video' ? 'Video clip' : event.type }}</span>
-                    <span class="text-gray-500 font-mono dark:text-gray-400">{{ formatTime(event.startedAt) }}</span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0 flex flex-wrap items-baseline gap-1 text-gray-500 dark:text-gray-400">
+                    <span class="text-gray-900 font-medium dark:text-gray-100">{{ event.sourceLabel }}</span>
+                    <span>·</span>
+                    <span class="font-mono">{{ formatTime(event.startedAt) }}</span>
+                    <span>·</span>
+                    <span>{{ formatDuration(event.durationMs) }}</span>
+                    <span v-if="event.status === 'recording'"> · recording…</span>
                   </div>
                   <button
                     type="button"
@@ -954,10 +985,6 @@ onBeforeUnmount(() => {
                   >
                     <span class="i-carbon-trash-can block text-sm" />
                   </button>
-                </div>
-                <div class="mt-0.5 text-gray-500 dark:text-gray-400">
-                  {{ formatDuration(event.durationMs) }} · {{ event.sourceLabel }}
-                  <span v-if="event.status === 'recording'"> · recording…</span>
                 </div>
               </div>
             </div>
@@ -1001,8 +1028,11 @@ onBeforeUnmount(() => {
           </div>
           <video
             :key="`${selectedEvent.clipId}-${transcodeSelectedEvent ? 'transcoded' : 'direct'}`"
+            ref="eventVideoEl"
             :src="selectedEventUrl"
             controls
+            autoplay
+            playsinline
             class="block max-h-[75vh] w-full bg-black"
             @error="onSelectedEventVideoError"
           />

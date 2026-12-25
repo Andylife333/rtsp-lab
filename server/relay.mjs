@@ -1935,6 +1935,7 @@ async function readArchiveRecording(camera, dateKey, recName) {
     durationMs,
     sizeBytes: info.size,
     status: 'completed',
+    hasAudio: meta?.hasAudio === true,
   }
 }
 
@@ -2320,6 +2321,7 @@ async function getMonitorClips(rawSource, query = {}) {
       durationMs: video.durationMs,
       sizeBytes: video.sizeBytes,
       status: 'completed',
+      hasAudio: video.hasAudio,
       videoUrl: `/api/clips/${video.id}/file`,
     }))
   return { source, from, to, now, clips }
@@ -2410,6 +2412,7 @@ async function getEvents(rawSource, query = {}) {
       durationMs: video.durationMs,
       sizeBytes: video.sizeBytes,
       status: 'completed',
+      hasAudio: video.hasAudio,
       thumbnailUrl: video.thumbnailUrl,
       videoUrl: `/api/clips/${video.id}/file`,
     }))
