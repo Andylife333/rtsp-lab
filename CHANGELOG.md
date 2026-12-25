@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.1] - 2026-12-25
+
+### Fixed
+
+- **Audio in archive recordings**: downloaded camera archive files are XM DVRIP media frames containing HEVC/H.264 video and G.711A audio. `debug_archive2.py` now demuxes video and G.711A audio from those frames, transcodes video to H.264 and audio to AAC 44.1 kHz mono, and writes both streams into `video.mp4`; `meta.json` records `hasAudio`.
+- Recordings created before this fix (without `hasAudio` in `meta.json`) are re-downloaded once on the next calendar click, replacing the old silent MP4s with versions containing sound. Source files are still deleted after successful conversion.
+
 ## [1.23.0] - 2026-12-25
 
 ### Changed
@@ -468,6 +475,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.1
 [1.23.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.0
 [1.22.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.22.0
 [1.21.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.1

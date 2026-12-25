@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.0'
+export const APP_VERSION = '1.23.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.1',
+    date: '2026-12-25',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Audio in archive recordings: downloaded camera archive files are XM DVRIP media frames containing HEVC/H.264 video and G.711A audio. debug_archive2.py now demuxes video and G.711A audio from those frames, transcodes video to H.264 and audio to AAC 44.1 kHz mono, and writes both streams into video.mp4; meta.json records hasAudio.',
+          'Recordings created before this fix (without hasAudio in meta.json) are re-downloaded once on the next calendar click, replacing the old silent MP4s with versions containing sound. Source files are still deleted after successful conversion.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.0',
     date: '2026-12-25',

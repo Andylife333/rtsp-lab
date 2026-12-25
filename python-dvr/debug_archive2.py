@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 
@@ -59,17 +60,128 @@ def safe_filename(value):
     return re.sub(r'[<>:"/\\|?*]', "_", str(value))
 
 
-def make_mp4(source, destination, codec, fps):
+def copy_stream_part(src, dst, length, chunk_size=65536):
+    copied = 0
+    remaining = length
+    while remaining > 0:
+        chunk = src.read(min(chunk_size, remaining))
+        if not chunk:
+            break
+        dst.write(chunk)
+        copied += len(chunk)
+        remaining -= len(chunk)
+    return copied
+
+
+def skip_stream_part(src, length, chunk_size=65536):
+    remaining = length
+    while remaining > 0:
+        chunk = src.read(min(chunk_size, remaining))
+        if not chunk:
+            break
+        remaining -= len(chunk)
+
+
+def demux_xm_media(source, temp_dir, codec):
+    """Extract video and G.711A audio from XM DVRIP playback frames."""
+    if codec not in ("h265", "h264", "mpeg4"):
+        return None
+    video_path = temp_dir / f"video_src.{codec}"
+    audio_path = temp_dir / "audio_src.g711a"
+    video_frames = 0
+    audio_frames = 0
+    video_bytes = 0
+    audio_bytes = 0
+    is_xm = True
+
+    with source.open("rb") as src, video_path.open("wb") as video_out, audio_path.open("wb") as audio_out:
+        while True:
+            head = src.read(4)
+            if len(head) < 4:
+                break
+            data_type = struct.unpack(">I", head)[0]
+
+            if data_type in (0x1FC, 0x1FE):
+                rest = src.read(12)
+                if len(rest) < 12:
+                    break
+                media, fps, width, height, timestamp, length = struct.unpack("BBBBII", rest)
+                copied = copy_stream_part(src, video_out, length)
+                video_bytes += copied
+                video_frames += 1
+                if copied != length:
+                    break
+            elif data_type == 0x1FD:
+                rest = src.read(4)
+                if len(rest) < 4:
+                    break
+                (length,) = struct.unpack("I", rest)
+                copied = copy_stream_part(src, video_out, length)
+                video_bytes += copied
+                video_frames += 1
+                if copied != length:
+                    break
+            elif data_type == 0x1FA:
+                rest = src.read(4)
+                if len(rest) < 4:
+                    break
+                media, sample_rate, length = struct.unpack("BBH", rest)
+                if media == 0x0E:
+                    copied = copy_stream_part(src, audio_out, length)
+                    audio_bytes += copied
+                    audio_frames += 1
+                else:
+                    copied = 0
+                    skip_stream_part(src, length)
+                if copied != length and media == 0x0E:
+                    break
+            elif data_type == 0x1F9:
+                rest = src.read(4)
+                if len(rest) < 4:
+                    break
+                media, n, length = struct.unpack("BBH", rest)
+                skip_stream_part(src, length)
+            else:
+                if video_frames > 0:
+                    break
+                is_xm = False
+                break
+
+    if not is_xm or video_frames == 0 or video_bytes == 0:
+        video_path.unlink(missing_ok=True)
+        audio_path.unlink(missing_ok=True)
+        return None
+
+    audio = audio_path if audio_frames > 0 and audio_bytes > 0 else None
+    if audio is None:
+        audio_path.unlink(missing_ok=True)
+
+    return {
+        "video": video_path,
+        "audio": audio,
+        "audio_frames": audio_frames,
+        "input_format": {"h265": "hevc", "h264": "h264", "mpeg4": "mpeg4"}.get(codec),
+    }
+
+
+def make_mp4(source, destination, codec, fps, audio=None, input_format=None):
     command = [
         "ffmpeg",
         "-y",
         "-r", str(fps),
-        "-i", str(source),
-        "-map", "0:v:0",
-        "-c:v", "copy",
     ]
+    if input_format:
+        command += ["-f", input_format]
+    command += ["-i", str(source)]
+    if audio is not None:
+        command += ["-f", "alaw", "-ar", "8000", "-ac", "1", "-i", str(audio)]
+    command += ["-map", "0:v:0"]
+    if audio is not None:
+        command += ["-map", "1:a:0"]
+    else:
+        command += ["-map", "0:a:0?"]
     if codec == "h264":
-        command += ["-tag:v", "avc1"]
+        command += ["-c:v", "copy", "-tag:v", "avc1"]
     else:
         # Re-encode HEVC/MPEG-4 to H.264 so the MP4 plays in all browsers
         command += [
@@ -78,7 +190,23 @@ def make_mp4(source, destination, codec, fps):
             "-crf", "23",
             "-pix_fmt", "yuv420p",
         ]
-    command += ["-movflags", "+faststart", str(destination)]
+    if audio is not None:
+        command += [
+            "-c:a", "aac",
+            "-b:a", "96k",
+            "-ar", "44100",
+            "-ac", "1",
+        ]
+    else:
+        command += [
+            "-c:a", "aac",
+            "-b:a", "96k",
+            "-ar", "44100",
+            "-ac", "1",
+        ]
+    temp_destination = destination.parent / f".{destination.name}.tmp.mp4"
+    temp_destination.unlink(missing_ok=True)
+    command += ["-movflags", "+faststart", str(temp_destination)]
 
     try:
         result = subprocess.run(
@@ -90,12 +218,13 @@ def make_mp4(source, destination, codec, fps):
         log("ffmpeg not found: install ffmpeg and add it to PATH")
         return False
 
-    if result.returncode == 0 and destination.exists() and destination.stat().st_size > 0:
+    if result.returncode == 0 and temp_destination.exists() and temp_destination.stat().st_size > 0:
+        temp_destination.replace(destination)
         return True
 
     log("Failed to create MP4:")
     log(result.stderr[-2000:])
-    destination.unlink(missing_ok=True)
+    temp_destination.unlink(missing_ok=True)
     return False
 
 
@@ -117,9 +246,26 @@ def make_thumbnail(video_path, thumb_path):
         return False
 
 
+def read_meta(meta_path):
+    if not meta_path.exists():
+        return {}
+    try:
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def is_current_recording(rec_dir):
+    if not (rec_dir / "video.mp4").exists():
+        return False
+    meta = read_meta(rec_dir / "meta.json")
+    # Older archive downloads lack hasAudio; re-download them once to get sound
+    return "hasAudio" in meta
+
+
 def find_existing_recording(day_dir, folder_name, begin_time, original_name):
     exact = day_dir / folder_name
-    if (exact / "video.mp4").exists():
+    if is_current_recording(exact):
         return exact
     if not day_dir.exists():
         return None
@@ -127,19 +273,13 @@ def find_existing_recording(day_dir, folder_name, begin_time, original_name):
     for child in sorted(day_dir.iterdir()):
         if not child.is_dir() or not child.name.startswith(prefix):
             continue
-        mp4 = child / "video.mp4"
-        if not mp4.exists():
+        if not is_current_recording(child):
             continue
-        meta_path = child / "meta.json"
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
-            if meta.get("beginTime") == begin_time or (
-                original_name and meta.get("fileName") == original_name
-            ):
-                return child
+        meta = read_meta(child / "meta.json")
+        if meta.get("beginTime") == begin_time or (
+            original_name and meta.get("fileName") == original_name
+        ):
+            return child
     return None
 
 
@@ -225,8 +365,9 @@ def main():
             day_dir = camera_dir / day_key
             existing = find_existing_recording(day_dir, folder_name, begin_time, original_name)
             if existing is not None:
-                source_leftover = existing / f"source.{codec}"
-                source_leftover.unlink(missing_ok=True)
+                (existing / f"source.{codec}").unlink(missing_ok=True)
+                (existing / f"video_src.{codec}").unlink(missing_ok=True)
+                (existing / "audio_src.g711a").unlink(missing_ok=True)
                 processed += 1
                 emit_progress(
                     "item-done",
@@ -277,8 +418,19 @@ def main():
                     item=original_name,
                 )
 
-                if not make_mp4(source_path, mp4_path, codec, FPS):
-                    raise RuntimeError("ffmpeg failed")
+                demuxed = None
+                try:
+                    demuxed = demux_xm_media(source_path, rec_dir, codec)
+                    video_input = demuxed["video"] if demuxed else source_path
+                    audio_input = demuxed["audio"] if demuxed else None
+                    input_format = demuxed["input_format"] if demuxed else None
+                    if not make_mp4(video_input, mp4_path, codec, FPS, audio_input, input_format):
+                        raise RuntimeError("ffmpeg failed")
+                finally:
+                    if demuxed is not None:
+                        demuxed["video"].unlink(missing_ok=True)
+                        if demuxed["audio"] is not None:
+                            demuxed["audio"].unlink(missing_ok=True)
                 make_thumbnail(mp4_path, rec_dir / "thumb.jpg")
 
                 started_at = parse_time_ms(begin_time)
@@ -297,6 +449,7 @@ def main():
                     "codec": codec,
                     "fileName": original_name,
                     "fps": str(FPS),
+                    "hasAudio": bool(demuxed and demuxed["audio"] is not None),
                 }
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
                 source_path.unlink(missing_ok=True)
