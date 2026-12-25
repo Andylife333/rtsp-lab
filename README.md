@@ -324,6 +324,7 @@ server/
   relay.mjs         RTSP → HLS relay + background monitors + SQLite storage (middleware + API)
   index.mjs         standalone server: dist/ + relay
 python-dvr/         vendored Python DVR-IP/NetSurveillance library and tools (source, docs, examples; without .git)
+.env                shared Python settings (FPS, OUTPUT_DIR) — read by python-dvr/debug_archive2.py
 scripts/
   sync-version.mjs  generates src/generated/app-version.ts from package.json and CHANGELOG.md
 locales/            translations (en) — loaded automatically

@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.21.0] - 2026-12-25
+
+### Added
+
+- Shared project **`.env`** with `FPS = "12"` and `OUTPUT_DIR =` settings.
+- `python-dvr/debug_archive2.py` now reads `FPS` and `OUTPUT_DIR` from the shared root `.env` using a small built-in parser (no external dependencies). Other script variables and logic were left unchanged.
+
 ## [1.20.0] - 2026-12-24
 
 ### Added
@@ -429,6 +436,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.21.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.0
 [1.20.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.20.0
 [1.19.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.19.0
 [1.18.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.18.0

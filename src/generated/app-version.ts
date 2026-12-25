@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.20.0'
+export const APP_VERSION = '1.21.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.21.0',
+    date: '2026-12-25',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Shared project .env with FPS = "12" and OUTPUT_DIR = settings.',
+          'python-dvr/debug_archive2.py now reads FPS and OUTPUT_DIR from the shared root .env using a small built-in parser (no external dependencies). Other script variables and logic were left unchanged.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.20.0',
     date: '2026-12-24',
