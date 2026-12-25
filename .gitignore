@@ -10,3 +10,4 @@ node_modules
 *.log
 __pycache__/
 *.pyc
+recordings/

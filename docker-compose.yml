@@ -30,7 +30,7 @@ services:
       # Persistent background monitor config and activity history
       - rtsp-lab-data:/app/data
       # Camera archive written by python-dvr/debug_archive2.py (OUTPUT_DIR in .env)
-      - /srv/rtsp-lab/recordings:/srv/rtsp-lab/recordings
+      - /home/andrew/projects/rtsp-lab/recordings:/home/andrew/projects/rtsp-lab/recordings
 
   sqlite-web:
     image: ghcr.io/coleifer/sqlite-web:latest

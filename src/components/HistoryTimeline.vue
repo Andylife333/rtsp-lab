@@ -73,6 +73,7 @@ const calendarHover = ref<{ cell: CalendarCell, date: CalendarDay | null, x: num
 const events = ref<ClipEvent[]>([])
 const eventsError = ref('')
 const selectedEvent = ref<ClipEvent | null>(null)
+const transcodeSelectedEvent = ref(false)
 const thumbFailed = ref<Record<string, boolean>>({})
 const deletingIds = ref<Record<string, boolean>>({})
 const archiveJob = ref<ArchiveJob | null>(null)
@@ -263,8 +264,14 @@ const eventRangeText = computed(() => {
 const selectedEventUrl = computed(() => {
   if (!selectedEvent.value)
     return ''
-  return selectedEvent.value.videoUrl || `/api/clips/${selectedEvent.value.clipId}/file`
+  const base = selectedEvent.value.videoUrl || `/api/clips/${selectedEvent.value.clipId}/file`
+  return transcodeSelectedEvent.value ? `${base}${base.includes('?') ? '&' : '?'}transcode=1` : base
 })
+
+function onSelectedEventVideoError() {
+  if (!transcodeSelectedEvent.value)
+    transcodeSelectedEvent.value = true
+}
 
 function calendarCellStyle(cell: CalendarCell) {
   const day = calendarDays.value[cell.key]
@@ -471,10 +478,20 @@ async function fetchArchiveStatus() {
       return
     const wasRunning = archiveJob.value?.status === 'running'
     const job = data?.job || null
-    archiveJob.value = job
-    archiveJobError.value = ''
-    if (wasRunning && job && job.status !== 'running')
+    if (!job) {
+      archiveJob.value = null
+      archiveJobError.value = ''
+      return
+    }
+    if (job.status === 'running') {
+      archiveJob.value = job
+      archiveJobError.value = ''
+      return
+    }
+    if (wasRunning)
       await Promise.all([fetchCalendar(), fetchEvents()])
+    archiveJob.value = null
+    archiveJobError.value = job.status === 'error' ? (job.error || 'Archive download failed') : ''
   }
   catch {}
 }
@@ -496,18 +513,31 @@ async function triggerArchiveDownload(dateKey: string) {
       throw new Error(data?.error || `HTTP ${res.status}`)
     if (source !== filterSource.value || dateKey !== selectedDateKey.value)
       return
-    archiveJob.value = data?.job || null
+    const job = data?.job || null
+    if (job && job.status === 'running') {
+      archiveJob.value = job
+    }
+    else if (job && job.status === 'error') {
+      archiveJob.value = null
+      archiveJobError.value = job.error || 'Archive download failed'
+    }
+    else {
+      archiveJob.value = null
+    }
   }
   catch (e) {
+    archiveJob.value = null
     archiveJobError.value = e instanceof Error ? e.message : 'Failed to start archive download'
   }
 }
 
 function openEvent(event: ClipEvent) {
+  transcodeSelectedEvent.value = false
   selectedEvent.value = event
 }
 
 function closeEventModal() {
+  transcodeSelectedEvent.value = false
   selectedEvent.value = null
 }
 
@@ -850,23 +880,22 @@ onBeforeUnmount(() => {
         <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
       </div>
 
-      <div v-if="filterSource && (archiveJob || archiveJobError)" class="mt-4 border border-gray-200 rounded p-3 dark:border-gray-700">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-medium">{{ archiveJob?.message || 'Preparing archive download…' }}</span>
-          <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob?.percent ?? 0 }}%</span>
-        </div>
-        <div class="mt-1.5 h-2 w-full overflow-hidden rounded bg-gray-500/15">
-          <div
-            class="h-full bg-teal-600 transition-all duration-300"
-            :class="{ 'animate-pulse': archiveJob?.status === 'running' }"
-            :style="{ width: `${archiveJob?.percent ?? 0}%` }"
-          />
+      <div v-if="filterSource && (archiveJob || archiveJobError)" class="mt-4">
+        <div v-if="archiveJob" class="border border-gray-200 rounded p-3 dark:border-gray-700">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
+            <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob.percent }}%</span>
+          </div>
+          <div class="mt-1.5 h-2 w-full overflow-hidden rounded bg-gray-500/15">
+            <div
+              class="h-full bg-teal-600 transition-all duration-300"
+              :class="{ 'animate-pulse': archiveJob.status === 'running' }"
+              :style="{ width: `${archiveJob.percent}%` }"
+            />
+          </div>
         </div>
         <p v-if="archiveJobError" class="mt-1.5 text-red-600 dark:text-red-400">
           {{ archiveJobError }}
-        </p>
-        <p v-else-if="archiveJob?.error" class="mt-1.5 text-red-600 dark:text-red-400">
-          {{ archiveJob.error }}
         </p>
       </div>
 
@@ -971,10 +1000,11 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <video
-            :key="selectedEvent.clipId"
+            :key="`${selectedEvent.clipId}-${transcodeSelectedEvent ? 'transcoded' : 'direct'}`"
             :src="selectedEventUrl"
             controls
             class="block max-h-[75vh] w-full bg-black"
+            @error="onSelectedEventVideoError"
           />
         </div>
       </div>

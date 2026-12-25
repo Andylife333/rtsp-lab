@@ -40,6 +40,7 @@ const points = ref<Array<[number, number]>>([])
 const audioPoints = ref<Array<[number, number]>>([])
 const clips = ref<ClipInterval[]>([])
 const selectedClip = ref<ClipInterval | null>(null)
+const transcodeSelectedClip = ref(false)
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'paused' | 'error'>('inactive')
 const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
@@ -202,10 +203,17 @@ function clipRangeText(clip: ClipInterval) {
 const selectedClipUrl = computed(() => {
   if (!selectedClip.value)
     return ''
-  return selectedClip.value.videoUrl || `/api/clips/${encodeURIComponent(selectedClip.value.id)}/file`
+  const base = selectedClip.value.videoUrl || `/api/clips/${encodeURIComponent(selectedClip.value.id)}/file`
+  return transcodeSelectedClip.value ? `${base}${base.includes('?') ? '&' : '?'}transcode=1` : base
 })
 
+function onSelectedClipVideoError() {
+  if (!transcodeSelectedClip.value)
+    transcodeSelectedClip.value = true
+}
+
 function closeClipModal() {
+  transcodeSelectedClip.value = false
   selectedClip.value = null
 }
 
@@ -236,6 +244,7 @@ function tryOpenClipAt(clientX: number, clientY: number) {
   if (!clip)
     return
   hover.value.visible = false
+  transcodeSelectedClip.value = false
   selectedClip.value = clip
 }
 
@@ -853,10 +862,11 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <video
-            :key="selectedClip.id"
+            :key="`${selectedClip.id}-${transcodeSelectedClip ? 'transcoded' : 'direct'}`"
             :src="selectedClipUrl"
             controls
             class="block max-h-[75vh] w-full bg-black"
+            @error="onSelectedClipVideoError"
           />
         </div>
       </div>

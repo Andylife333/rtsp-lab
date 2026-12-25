@@ -68,10 +68,16 @@ def make_mp4(source, destination, codec, fps):
         "-map", "0:v:0",
         "-c:v", "copy",
     ]
-    if codec == "h265":
-        command += ["-tag:v", "hvc1"]
-    elif codec == "h264":
+    if codec == "h264":
         command += ["-tag:v", "avc1"]
+    else:
+        # Re-encode HEVC/MPEG-4 to H.264 so the MP4 plays in all browsers
+        command += [
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "23",
+            "-pix_fmt", "yuv420p",
+        ]
     command += ["-movflags", "+faststart", str(destination)]
 
     try:
@@ -91,6 +97,24 @@ def make_mp4(source, destination, codec, fps):
     log(result.stderr[-2000:])
     destination.unlink(missing_ok=True)
     return False
+
+
+def make_thumbnail(video_path, thumb_path):
+    command = [
+        "ffmpeg",
+        "-y",
+        "-ss", "0.5",
+        "-i", str(video_path),
+        "-frames:v", "1",
+        "-vf", "scale='min(320,iw)':-2",
+        "-q:v", "4",
+        str(thumb_path),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True)
+        return result.returncode == 0 and thumb_path.exists() and thumb_path.stat().st_size > 0
+    except FileNotFoundError:
+        return False
 
 
 def find_existing_recording(day_dir, folder_name, begin_time, original_name):
@@ -255,6 +279,7 @@ def main():
 
                 if not make_mp4(source_path, mp4_path, codec, FPS):
                     raise RuntimeError("ffmpeg failed")
+                make_thumbnail(mp4_path, rec_dir / "thumb.jpg")
 
                 started_at = parse_time_ms(begin_time)
                 ended_at = parse_time_ms(end_time)

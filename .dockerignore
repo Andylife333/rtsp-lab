@@ -12,3 +12,4 @@ test
 cypress
 *.log
 .DS_Store
+recordings

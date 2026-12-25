@@ -141,6 +141,8 @@ let monitorsStopping = false
 let monitorReady = Promise.resolve()
 /** @type {Map<string, any>} */
 const archiveJobs = new Map()
+/** @type {Map<string, Buffer>} */
+const archiveThumbnailCache = new Map()
 
 class RelayError extends Error {
   constructor(status, message) {
@@ -1917,8 +1919,10 @@ async function readArchiveRecording(camera, dateKey, recName) {
     endedAt = startedAt
 
   const relativePath = path.relative(RECORDINGS_DIR, mp4Path).split(path.sep).join('/')
+  const id = Buffer.from(relativePath, 'utf8').toString('base64url')
   return {
-    id: Buffer.from(relativePath, 'utf8').toString('base64url'),
+    id,
+    thumbnailUrl: `/api/clips/${id}/thumb`,
     relativePath,
     recordDir: recDir,
     cameraFolder: camera.folder,
@@ -2406,7 +2410,7 @@ async function getEvents(rawSource, query = {}) {
       durationMs: video.durationMs,
       sizeBytes: video.sizeBytes,
       status: 'completed',
-      thumbnailUrl: null,
+      thumbnailUrl: video.thumbnailUrl,
       videoUrl: `/api/clips/${video.id}/file`,
     }))
   return { source, from, to, now, events }
@@ -2572,6 +2576,131 @@ async function readJsonBody(req, limit = 16 * 1024) {
   catch {
     throw new RelayError(400, 'Invalid JSON in request body')
   }
+}
+
+function generateArchiveThumbnail(filePath) {
+  return new Promise((resolve) => {
+    let proc
+    try {
+      proc = spawn(FFMPEG, [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-ss',
+        '0.5',
+        '-i',
+        filePath,
+        '-frames:v',
+        '1',
+        '-vf',
+        `scale='min(320,iw)':-2`,
+        '-q:v',
+        '4',
+        '-f',
+        'image2pipe',
+        '-vcodec',
+        'mjpeg',
+        'pipe:1',
+      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    }
+    catch {
+      resolve(null)
+      return
+    }
+    const chunks = []
+    let done = false
+    let timer = null
+    const finish = (value) => {
+      if (done)
+        return
+      done = true
+      if (timer)
+        clearTimeout(timer)
+      resolve(value)
+    }
+    timer = setTimeout(() => {
+      if (proc.exitCode === null)
+        killQuietly(proc)
+      finish(null)
+    }, 10_000)
+    timer.unref?.()
+    proc.stdout.on('data', chunk => chunks.push(chunk))
+    proc.on('error', () => finish(null))
+    proc.on('close', (code) => {
+      if (code !== 0) {
+        finish(null)
+        return
+      }
+      const data = Buffer.concat(chunks)
+      finish(data.length ? data : null)
+    })
+  })
+}
+
+function serveTranscodedClip(req, res, filePath) {
+  return new Promise((resolve) => {
+    let info = null
+    stat(filePath).then((value) => {
+      info = value
+    }).catch(() => {}).then(() => {
+      if (!info || !info.isFile()) {
+        sendJson(res, 404, { error: 'Clip not found' })
+        resolve()
+        return
+      }
+      let proc
+      try {
+        proc = spawn(FFMPEG, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          filePath,
+          '-map',
+          '0:v:0',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-pix_fmt',
+          'yuv420p',
+          '-movflags',
+          'frag_keyframe+empty_moov+default_base_moof',
+          '-f',
+          'mp4',
+          'pipe:1',
+        ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      }
+      catch (err) {
+        sendJson(res, 500, { error: `Failed to start ffmpeg: ${err.message}` })
+        resolve()
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Cache-Control': 'no-store',
+        ...CORS_HEADERS,
+      })
+      if (req.method === 'HEAD') {
+        killQuietly(proc)
+        res.end()
+        resolve()
+        return
+      }
+      req.on('close', () => {
+        if (proc.exitCode === null)
+          killQuietly(proc)
+      })
+      proc.stdout.on('error', () => {})
+      proc.on('error', () => endQuietly(res))
+      proc.on('close', () => {
+        if (!res.writableEnded)
+          endQuietly(res)
+        resolve()
+      })
+      proc.stdout.pipe(res)
+    })
+  })
 }
 
 async function serveClipFile(req, res, filePath) {
@@ -2783,14 +2912,52 @@ export async function handleRelayRequest(req, res) {
       sendJson(res, 404, { error: 'Clip not found' })
       return true
     }
-    await serveClipFile(req, res, filePath)
+    if (parsedUrl.searchParams.get('transcode') === '1')
+      await serveTranscodedClip(req, res, filePath)
+    else
+      await serveClipFile(req, res, filePath)
     return true
   }
 
   const clipThumbMatch = pathname.match(/^\/api\/clips\/([\w-]+)\/thumb$/)
   if (clipThumbMatch && (method === 'GET' || method === 'HEAD')) {
     await monitorReady
-    sendJson(res, 404, { error: 'Thumbnail not found' })
+    const id = clipThumbMatch[1]
+    const relativePath = archiveRelativePathFromId(id)
+    const filePath = relativePath ? archiveFilePathFromRelative(relativePath) : null
+    if (!filePath) {
+      sendJson(res, 404, { error: 'Thumbnail not found' })
+      return true
+    }
+    const thumbPath = path.join(path.dirname(filePath), 'thumb.jpg')
+    let data = null
+    try {
+      const info = await stat(thumbPath)
+      if (info.isFile() && info.size > 0)
+        data = await readFile(thumbPath)
+    }
+    catch {}
+    if (!data)
+      data = archiveThumbnailCache.get(id) || null
+    if (!data) {
+      data = await generateArchiveThumbnail(filePath)
+      if (data) {
+        archiveThumbnailCache.set(id, data)
+        if (archiveThumbnailCache.size > 200)
+          archiveThumbnailCache.delete(archiveThumbnailCache.keys().next().value)
+      }
+    }
+    if (!data) {
+      sendJson(res, 404, { error: 'Thumbnail not found' })
+      return true
+    }
+    res.writeHead(200, {
+      'Content-Type': 'image/jpeg',
+      'Content-Length': data.length,
+      'Cache-Control': 'no-cache',
+      ...CORS_HEADERS,
+    })
+    res.end(method === 'HEAD' ? undefined : data)
     return true
   }
 

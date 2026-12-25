@@ -12,9 +12,30 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.22.0'
+export const APP_VERSION = '1.23.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.0',
+    date: '2026-12-25',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Archive directory moved from /srv/rtsp-lab/recordings to /home/andrew/projects/rtsp-lab/recordings (.env OUTPUT_DIR, Compose bind mount, docs); the folder is ignored by git and Docker build context.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          'Event previews: folder recordings now get thumb.jpg from the Python script; for recordings without a thumbnail, GET /api/clips/:id/thumb generates a JPEG preview on demand with ffmpeg and caches it in memory. Events display previews again instead of No preview.',
+          'Video playback in the modal: new archive downloads are transcoded to H.264 MP4 for browser compatibility, and if direct playback fails the modal retries via /api/clips/:id/file?transcode=1 (on-the-fly H.264 stream) in both Events and the horizontal timeline.',
+          'Progress bar is hidden as soon as the archive download finishes (100% state is not left on screen).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.22.0',
     date: '2026-12-25',

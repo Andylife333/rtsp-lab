@@ -4,6 +4,18 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.0] - 2026-12-25
+
+### Changed
+
+- Archive directory moved from `/srv/rtsp-lab/recordings` to **`/home/andrew/projects/rtsp-lab/recordings`** (`.env` `OUTPUT_DIR`, Compose bind mount, docs); the folder is ignored by git and Docker build context.
+
+### Fixed
+
+- **Event previews**: folder recordings now get `thumb.jpg` from the Python script; for recordings without a thumbnail, `GET /api/clips/:id/thumb` generates a JPEG preview on demand with ffmpeg and caches it in memory. Events display previews again instead of `No preview`.
+- **Video playback in the modal**: new archive downloads are transcoded to H.264 MP4 for browser compatibility, and if direct playback fails the modal retries via `/api/clips/:id/file?transcode=1` (on-the-fly H.264 stream) in both Events and the horizontal timeline.
+- **Progress bar** is hidden as soon as the archive download finishes (100% state is not left on screen).
+
 ## [1.22.0] - 2026-12-25
 
 ### Added
@@ -456,6 +468,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.0
 [1.22.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.22.0
 [1.21.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.1
 [1.21.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.0
