@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.21.1] - 2026-12-25
+
+### Changed
+
+- Set `OUTPUT_DIR = /srv/rtsp-lab/recordings` in the shared `.env` — the archive will be written to `/srv/rtsp-lab/recordings` on the server host (mounted as `/recordings` in containers).
+
 ## [1.21.0] - 2026-12-25
 
 ### Added
@@ -436,6 +442,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.21.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.1
 [1.21.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.0
 [1.20.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.20.0
 [1.19.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.19.0

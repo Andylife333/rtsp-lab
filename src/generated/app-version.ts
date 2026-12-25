@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.21.0'
+export const APP_VERSION = '1.21.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.21.1',
+    date: '2026-12-25',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Set OUTPUT_DIR = /srv/rtsp-lab/recordings in the shared .env — the archive will be written to /srv/rtsp-lab/recordings on the server host (mounted as /recordings in containers).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.21.0',
     date: '2026-12-25',
