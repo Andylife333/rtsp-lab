@@ -3,12 +3,13 @@
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
+import { createReadStream, readFileSync } from 'node:fs'
+import { mkdir, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
@@ -27,6 +28,35 @@ const HLS_LIST_SIZE = 6
 const BASE_DIR = path.join(tmpdir(), 'rtsp-lab-streams')
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const ACTIVITY_DB_FILE = path.join(DATA_DIR, 'activity.db')
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url))
+const APP_ROOT = path.resolve(SERVER_DIR, '..')
+
+function readSharedEnvFile() {
+  try {
+    const text = readFileSync(path.join(APP_ROOT, '.env'), 'utf8')
+    const values = {}
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line || line.startsWith('#') || !line.includes('='))
+        continue
+      const index = line.indexOf('=')
+      const key = line.slice(0, index).trim()
+      let value = line.slice(index + 1).trim()
+      if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === '"' || value[0] === '\''))
+        value = value.slice(1, -1)
+      values[key] = value
+    }
+    return values
+  }
+  catch {
+    return {}
+  }
+}
+
+const SHARED_ENV = readSharedEnvFile()
+const RECORDINGS_DIR = path.resolve(process.env.OUTPUT_DIR || SHARED_ENV.OUTPUT_DIR || path.join(DATA_DIR, 'recordings'))
+const PYTHON_BIN = process.env.PYTHON_PATH || 'python3'
+const ARCHIVE_SCRIPT = process.env.ARCHIVE_SCRIPT || path.join(APP_ROOT, 'python-dvr', 'debug_archive2.py')
 // Legacy folder with clips recorded by older versions (read/delete only; recording is disabled)
 const CLIPS_DIR = path.join(DATA_DIR, 'clips')
 // Legacy state file from v1.3–v1.4, imported into SQLite once and renamed
@@ -109,6 +139,8 @@ let activityMaintenanceTimer = null
 let monitorsStopping = false
 /** @type {Promise<void>} */
 let monitorReady = Promise.resolve()
+/** @type {Map<string, any>} */
+const archiveJobs = new Map()
 
 class RelayError extends Error {
   constructor(status, message) {
@@ -1349,19 +1381,6 @@ function purgeOldActivity() {
   }
 }
 
-async function removeClipRow(row) {
-  try {
-    dbStatements?.deleteClip.run(row.id)
-  }
-  catch (err) {
-    console.error('[clips] failed to delete clip record:', err.message)
-  }
-  if (row.path)
-    await rm(path.join(CLIPS_DIR, path.basename(row.path)), { force: true }).catch(() => {})
-  if (row.thumb_path)
-    await rm(path.join(CLIPS_DIR, path.basename(row.thumb_path)), { force: true }).catch(() => {})
-}
-
 function clampPercent(value, fallback) {
   const n = Number(value)
   if (!Number.isFinite(n))
@@ -1607,6 +1626,7 @@ async function migrateLegacyMonitorState() {
 
 async function initMonitorStorage() {
   await mkdir(DATA_DIR, { recursive: true })
+  await mkdir(RECORDINGS_DIR, { recursive: true }).catch(() => {})
   db = new DatabaseSync(ACTIVITY_DB_FILE)
   initSchema()
   prepareDbStatements()
@@ -1747,60 +1767,561 @@ function parseClipQueryRange(query, now) {
   return { from: now - 24 * 60 * 60 * 1000, to: now + 1 }
 }
 
-function clipDurationMs(row, now) {
-  if (row.status === 'recording')
-    return Math.max(0, now - row.started_at)
-  return row.duration_ms ?? Math.max(0, (row.ended_at ?? row.started_at) - row.started_at)
+function archiveDateKeyToMs(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  if (!match)
+    return NaN
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(year, month - 1, day, 0, 0, 0, 0)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day)
+    return NaN
+  return date.getTime()
 }
 
-function getMonitorClips(rawSource, query = {}) {
+function cameraFolderForNumber(number) {
+  return `camera_${String(number).padStart(3, '0')}`
+}
+
+function parseArchiveRecordingStart(dateKey, folderName) {
+  const full = /^(\d{4})-(\d{2})-(\d{2})[_T-](\d{2})-(\d{2})-(\d{2})/.exec(folderName)
+  if (full) {
+    return new Date(
+      Number(full[1]),
+      Number(full[2]) - 1,
+      Number(full[3]),
+      Number(full[4]),
+      Number(full[5]),
+      Number(full[6]),
+    ).getTime()
+  }
+  const time = /^(\d{2})-(\d{2})-(\d{2})(?:_\d+)?$/.exec(folderName)
+  const dateMs = archiveDateKeyToMs(dateKey)
+  if (!time || !Number.isFinite(dateMs))
+    return NaN
+  const d = new Date(dateMs)
+  const value = new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    Number(time[1]),
+    Number(time[2]),
+    Number(time[3]),
+  ).getTime()
+  return value
+}
+
+function probeArchiveDurationMs(filePath) {
+  return new Promise((resolve) => {
+    let proc
+    try {
+      proc = spawn(FFPROBE, [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=nw=1:nk=1',
+        filePath,
+      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    }
+    catch {
+      resolve(0)
+      return
+    }
+    let out = ''
+    let done = false
+    let timer = null
+    const finish = (value) => {
+      if (done)
+        return
+      done = true
+      if (timer)
+        clearTimeout(timer)
+      resolve(value)
+    }
+    timer = setTimeout(() => {
+      if (proc.exitCode === null)
+        killQuietly(proc)
+      finish(0)
+    }, 5000)
+    timer.unref?.()
+    proc.stdout.on('data', chunk => (out += chunk))
+    proc.on('error', () => finish(0))
+    proc.on('close', (code) => {
+      if (code !== 0) {
+        finish(0)
+        return
+      }
+      const seconds = Number(String(out).trim())
+      finish(Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0)
+    })
+  })
+}
+
+function resolveArchiveCameras(source) {
+  const streams = readStoredConfig()?.streams || []
+  const cameras = []
+  streams.forEach((stream, index) => {
+    if (source && stream.source !== source)
+      return
+    cameras.push({
+      folder: cameraFolderForNumber(index + 1),
+      cameraNumber: index + 1,
+      source: stream.source,
+      sourceId: activityKey(stream.source),
+      label: stream.title?.trim() || `Stream #${index + 1}`,
+    })
+  })
+  return cameras
+}
+
+async function readArchiveRecording(camera, dateKey, recName) {
+  const recDir = path.join(RECORDINGS_DIR, camera.folder, dateKey, recName)
+  const mp4Path = path.join(recDir, 'video.mp4')
+  let info
+  try {
+    info = await stat(mp4Path)
+  }
+  catch {
+    return null
+  }
+  if (!info.isFile() || info.size <= 0)
+    return null
+
+  let meta = null
+  try {
+    const metaText = await readFile(path.join(recDir, 'meta.json'), 'utf8')
+    meta = JSON.parse(metaText.replace(/^\uFEFF/, ''))
+  }
+  catch {}
+
+  let startedAt = Number(meta?.startedAt)
+  if (!Number.isFinite(startedAt))
+    startedAt = parseArchiveRecordingStart(dateKey, recName)
+  if (!Number.isFinite(startedAt))
+    startedAt = Math.round(info.mtimeMs)
+
+  let endedAt = Number(meta?.endedAt)
+  let durationMs = Number(meta?.durationMs)
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    if (Number.isFinite(endedAt) && endedAt > startedAt)
+      durationMs = endedAt - startedAt
+    else
+      durationMs = await probeArchiveDurationMs(mp4Path)
+  }
+  if (!Number.isFinite(endedAt) || endedAt < startedAt)
+    endedAt = startedAt + durationMs
+  if (endedAt < startedAt)
+    endedAt = startedAt
+
+  const relativePath = path.relative(RECORDINGS_DIR, mp4Path).split(path.sep).join('/')
+  return {
+    id: Buffer.from(relativePath, 'utf8').toString('base64url'),
+    relativePath,
+    recordDir: recDir,
+    cameraFolder: camera.folder,
+    cameraNumber: camera.cameraNumber,
+    source: camera.source,
+    sourceId: camera.sourceId,
+    sourceLabel: camera.label,
+    startedAt,
+    endedAt,
+    durationMs,
+    sizeBytes: info.size,
+    status: 'completed',
+  }
+}
+
+async function scanArchiveVideos(rawSource = '', from = null, to = null, dateKey = null) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
-  const now = Date.now()
-  const { from, to } = parseClipQueryRange(query, now)
-  const clips = []
-  if (dbStatements) {
-    const rows = source
-      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
-      : dbStatements.selectClipsByRange.all(to, from)
-    for (const row of rows) {
-      const recording = row.status === 'recording'
-      const endedAt = recording ? null : row.ended_at
-      clips.push({
-        id: row.id,
-        sourceId: row.source_id,
-        startedAt: row.started_at,
-        endedAt,
-        durationMs: clipDurationMs(row, now),
-        sizeBytes: row.size_bytes || 0,
-        status: row.status,
-        thumbnailUrl: row.thumb_path ? `/api/clips/${row.id}/thumb` : null,
+  const cameraMap = new Map()
+  for (const camera of resolveArchiveCameras(source))
+    cameraMap.set(camera.folder, camera)
+  if (!source) {
+    const rootEntries = await readdir(RECORDINGS_DIR, { withFileTypes: true }).catch(() => [])
+    for (const entry of rootEntries) {
+      if (!entry.isDirectory() || !/^camera_\d{3}$/.test(entry.name) || cameraMap.has(entry.name))
+        continue
+      const cameraNumber = Number(entry.name.slice(7))
+      cameraMap.set(entry.name, {
+        folder: entry.name,
+        cameraNumber,
+        source: '',
+        sourceId: '',
+        label: entry.name,
       })
     }
   }
+  const videos = []
+  const DAY_MS = 24 * 60 * 60 * 1000
+  for (const camera of cameraMap.values()) {
+    const cameraDir = path.join(RECORDINGS_DIR, camera.folder)
+    const dateEntries = await readdir(cameraDir, { withFileTypes: true }).catch(() => [])
+    for (const dateEntry of dateEntries) {
+      if (!dateEntry.isDirectory() || !/^\d{4}-\d{2}-\d{2}$/.test(dateEntry.name))
+        continue
+      if (dateKey && dateEntry.name !== dateKey)
+        continue
+      const dayMs = archiveDateKeyToMs(dateEntry.name)
+      if (Number.isFinite(from) && Number.isFinite(to) && Number.isFinite(dayMs)) {
+        if (dayMs >= to + 2 * DAY_MS || dayMs + DAY_MS <= from - 2 * DAY_MS)
+          continue
+      }
+      const dayDir = path.join(cameraDir, dateEntry.name)
+      const recEntries = await readdir(dayDir, { withFileTypes: true }).catch(() => [])
+      for (const recEntry of recEntries) {
+        if (!recEntry.isDirectory())
+          continue
+        const video = await readArchiveRecording(camera, dateEntry.name, recEntry.name)
+        if (!video)
+          continue
+        if (Number.isFinite(from) && video.startedAt < from && video.endedAt < from)
+          continue
+        if (Number.isFinite(to) && video.startedAt >= to)
+          continue
+        videos.push(video)
+      }
+    }
+  }
+  return videos.sort((a, b) => a.startedAt - b.startedAt)
+}
+
+function archiveRelativePathFromId(id) {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id))
+    return null
+  let relativePath
+  try {
+    relativePath = Buffer.from(id, 'base64url').toString('utf8')
+  }
+  catch {
+    return null
+  }
+  const parts = relativePath.split('/')
+  if (parts.length !== 4)
+    return null
+  if (!/^camera_\d{3}$/.test(parts[0]) || !/^\d{4}-\d{2}-\d{2}$/.test(parts[1]))
+    return null
+  if (!parts[2] || parts[3] !== 'video.mp4')
+    return null
+  return relativePath
+}
+
+function archiveFilePathFromRelative(relativePath) {
+  const root = path.resolve(RECORDINGS_DIR)
+  const filePath = path.resolve(root, relativePath)
+  if (!filePath.startsWith(root + path.sep))
+    return null
+  return filePath
+}
+
+async function deleteArchiveVideoById(id) {
+  const relativePath = archiveRelativePathFromId(id)
+  if (!relativePath)
+    return false
+  const filePath = archiveFilePathFromRelative(relativePath)
+  if (!filePath)
+    return false
+  const recDir = path.dirname(filePath)
+  try {
+    await stat(filePath)
+  }
+  catch {
+    return false
+  }
+  try {
+    await rm(recDir, { recursive: true, force: true })
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+async function deleteArchiveVideos(source, from, to) {
+  const videos = await scanArchiveVideos(source, from, to)
+  let deleted = 0
+  for (const video of videos) {
+    if (await deleteArchiveVideoById(video.id))
+      deleted++
+  }
+  return deleted
+}
+
+function parseArchiveSourceCredentials(source) {
+  const decode = (value) => {
+    if (typeof value !== 'string')
+      return ''
+    try {
+      return decodeURIComponent(value)
+    }
+    catch {
+      return value
+    }
+  }
+  try {
+    const url = new URL(source)
+    if (url.hostname)
+      return { host: url.hostname, user: decode(url.username) || 'admin', password: decode(url.password) }
+  }
+  catch {}
+  const match = /^rtsps?:\/\/(?:([^:@/?#]*)(?::([^@/?#]*))?@)?(\[[^\]]+\]|[^/:?#]+)/i.exec(source)
+  if (!match || !match[3])
+    throw new RelayError(400, 'Stream source has no host')
+  return {
+    host: match[3].replace(/^\[|\]$/g, ''),
+    user: decode(match[1]) || 'admin',
+    password: decode(match[2]),
+  }
+}
+
+function archiveJobKey(source, date) {
+  return `${source}\u0000${date}`
+}
+
+function publicArchiveJob(job) {
+  return {
+    date: job.date,
+    cameraFolder: job.cameraFolder,
+    cameraNumber: job.cameraNumber,
+    status: job.status,
+    phase: job.phase,
+    index: job.index,
+    total: job.total,
+    processed: job.processed,
+    failed: job.failed,
+    percent: job.percent,
+    message: job.message,
+    error: job.error,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+  }
+}
+
+function getArchiveJob(source, date) {
+  const job = archiveJobs.get(archiveJobKey(String(source || '').trim(), String(date || '').trim()))
+  return job ? publicArchiveJob(job) : null
+}
+
+function updateArchiveJob(job, data) {
+  if (!data || typeof data !== 'object')
+    return
+  const num = value => (value === undefined || value === null ? null : Number(value))
+  const total = num(data.total)
+  const processed = num(data.processed)
+  const index = num(data.index)
+  const failed = num(data.failed)
+  if (total !== null && Number.isFinite(total))
+    job.total = Math.max(0, total)
+  if (processed !== null && Number.isFinite(processed))
+    job.processed = Math.max(0, processed)
+  if (index !== null && Number.isFinite(index))
+    job.index = Math.max(0, index)
+  if (failed !== null && Number.isFinite(failed))
+    job.failed = Math.max(0, failed)
+  const phase = typeof data.phase === 'string' ? data.phase : job.phase
+  job.phase = phase
+  if (job.total > 0)
+    job.percent = Math.min(100, Math.max(0, Math.round((job.processed / job.total) * 100)))
+
+  switch (phase) {
+    case 'listing':
+      job.percent = 0
+      job.message = `Searching recordings on camera #${job.cameraNumber}...`
+      break
+    case 'found':
+      job.message = `${job.total} recording${job.total === 1 ? '' : 's'} found`
+      break
+    case 'downloading':
+      job.message = `${data.index ?? job.index}/${job.total} - downloading source file from camera #${job.cameraNumber}`
+      break
+    case 'transcoding':
+      job.message = `${data.index ?? job.index}/${job.total} - transcoding to mp4`
+      break
+    case 'item-done':
+      if (data.skipped)
+        job.message = `${data.index ?? job.index}/${job.total} - already exists`
+      else if (data.error)
+        job.message = `${data.index ?? job.index}/${job.total} - failed`
+      break
+    case 'done':
+      job.percent = 100
+      job.message = job.total > 0
+        ? `${job.total}/${job.total} - done`
+        : 'No recordings found for this day'
+      break
+    case 'error':
+      job.status = 'error'
+      job.error = data.error || 'Archive error'
+      job.message = job.error
+      break
+  }
+}
+
+function handleArchiveProgressLine(job, line) {
+  if (!line.startsWith('PROGRESS:'))
+    return
+  try {
+    updateArchiveJob(job, JSON.parse(line.slice(9)))
+  }
+  catch {}
+}
+
+async function startArchiveDownload(rawSource, rawDate) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const date = typeof rawDate === 'string' ? rawDate.trim() : ''
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(archiveDateKeyToMs(date)))
+    throw new RelayError(400, 'Invalid date')
+  const streams = readStoredConfig()?.streams || []
+  const streamIndex = streams.findIndex(stream => stream.source === source)
+  if (streamIndex < 0)
+    throw new RelayError(404, 'Stream not found in config')
+  const cameraNumber = streamIndex + 1
+  const cameraFolder = cameraFolderForNumber(cameraNumber)
+  const key = archiveJobKey(source, date)
+  const previous = archiveJobs.get(key)
+  if (previous?.status === 'running')
+    return { job: publicArchiveJob(previous) }
+
+  for (const [jobKey, job] of archiveJobs) {
+    if (job.finishedAt && Date.now() - job.finishedAt > 24 * 60 * 60 * 1000)
+      archiveJobs.delete(jobKey)
+  }
+
+  const credentials = parseArchiveSourceCredentials(source)
+  try {
+    await mkdir(RECORDINGS_DIR, { recursive: true })
+  }
+  catch (err) {
+    throw new RelayError(500, `Cannot create recordings directory: ${err.message}`)
+  }
+
+  const job = {
+    date,
+    cameraFolder,
+    cameraNumber,
+    status: 'running',
+    phase: 'starting',
+    index: 0,
+    total: 0,
+    processed: 0,
+    failed: 0,
+    percent: 0,
+    message: `Starting download for ${date}...`,
+    error: null,
+    startedAt: Date.now(),
+    finishedAt: null,
+  }
+  archiveJobs.set(key, job)
+
+  const args = [
+    ARCHIVE_SCRIPT,
+    '--start',
+    `${date} 00:00:00`,
+    '--end',
+    `${date} 23:59:59`,
+    '--host',
+    credentials.host,
+    '--user',
+    credentials.user,
+    '--camera',
+    String(cameraNumber),
+  ]
+  let proc
+  try {
+    proc = spawn(PYTHON_BIN, args, {
+      cwd: path.join(APP_ROOT, 'python-dvr'),
+      env: {
+        ...process.env,
+        DVR_PASSWORD: credentials.password,
+        OUTPUT_DIR: RECORDINGS_DIR,
+        PYTHONUNBUFFERED: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+  }
+  catch (err) {
+    job.status = 'error'
+    job.error = `Failed to start Python: ${err.message}`
+    job.message = job.error
+    job.finishedAt = Date.now()
+    return { job: publicArchiveJob(job) }
+  }
+
+  let stdoutBuf = ''
+  let stderrBuf = ''
+  proc.stdout.setEncoding('utf8')
+  proc.stderr.setEncoding('utf8')
+  proc.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk
+    const lines = stdoutBuf.split(/\r?\n/)
+    stdoutBuf = lines.pop() ?? ''
+    for (const line of lines)
+      handleArchiveProgressLine(job, line)
+  })
+  proc.stderr.on('data', (chunk) => {
+    stderrBuf += chunk
+    if (stderrBuf.length > 8000)
+      stderrBuf = stderrBuf.slice(-8000)
+  })
+  proc.on('error', (err) => {
+    if (job.finishedAt)
+      return
+    job.status = 'error'
+    job.error = err.code === 'ENOENT' ? 'python3 not found in the app container' : err.message
+    job.message = job.error
+    job.finishedAt = Date.now()
+  })
+  proc.on('close', (code) => {
+    if (stdoutBuf.trim())
+      handleArchiveProgressLine(job, stdoutBuf.trim())
+    if (job.finishedAt)
+      return
+    if (code === 0 && job.status !== 'error') {
+      job.status = 'done'
+      job.phase = 'done'
+      job.percent = 100
+      job.message = job.total > 0
+        ? `${job.total}/${job.total} - done${job.failed ? ` (${job.failed} failed)` : ''}`
+        : 'No recordings found for this day'
+    }
+    else if (job.status !== 'error') {
+      job.status = 'error'
+      job.phase = 'error'
+      job.error = sanitize(stderrBuf).slice(-500) || `Python exited with code ${code}`
+      job.message = job.error
+    }
+    job.finishedAt = Date.now()
+  })
+
+  return { job: publicArchiveJob(job) }
+}
+
+async function getMonitorClips(rawSource, query = {}) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const now = Date.now()
+  const { from, to } = parseClipQueryRange(query, now)
+  const videos = await scanArchiveVideos(source, from, to)
+  const clips = videos
+    .filter(video => video.startedAt < to && video.endedAt >= from)
+    .map(video => ({
+      id: video.id,
+      sourceId: video.sourceId,
+      startedAt: video.startedAt,
+      endedAt: video.endedAt,
+      durationMs: video.durationMs,
+      sizeBytes: video.sizeBytes,
+      status: 'completed',
+      videoUrl: `/api/clips/${video.id}/file`,
+    }))
   return { source, from, to, now, clips }
 }
 
-function getSourceLabels() {
-  const labels = new Map()
-  const config = readStoredConfig()
-  if (config) {
-    config.streams.forEach((stream, index) => {
-      const id = activityKey(stream.source)
-      if (!labels.has(id))
-        labels.set(id, stream.title || `Stream #${index + 1}`)
-    })
-  }
-  if (dbStatements) {
-    for (const row of dbStatements.selectSources.all()) {
-      if (labels.has(row.id))
-        continue
-      labels.set(row.id, `Stream #${labels.size + 1}`)
-    }
-  }
-  return labels
-}
-
-function getCalendarSummary(rawSource, query = {}) {
+async function getCalendarSummary(rawSource, query = {}) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const now = Date.now()
   const rawFrom = Number(query?.from)
@@ -1830,18 +2351,18 @@ function getCalendarSummary(rawSource, query = {}) {
     return entry
   }
   let totalClips = 0
+  const videos = await scanArchiveVideos(source, from, to)
+  for (const video of videos) {
+    if (video.startedAt < from || video.startedAt >= to)
+      continue
+    const dayIndex = Math.floor((video.startedAt - offsetMs) / 86400000)
+    const entry = ensureDay(dayKey(dayIndex))
+    entry.clipCount++
+    entry.durationMs += video.durationMs
+    totalClips++
+  }
   if (dbStatements) {
     const sourceId = source ? activityKey(source) : null
-    const clipRows = source
-      ? dbStatements.selectClipsBySourceRange.all(sourceId, to, from)
-      : dbStatements.selectClipsByRange.all(to, from)
-    for (const row of clipRows) {
-      const dayIndex = Math.floor((row.started_at - offsetMs) / 86400000)
-      const entry = ensureDay(dayKey(dayIndex))
-      entry.clipCount++
-      entry.durationMs += clipDurationMs(row, now)
-      totalClips++
-    }
     const activityRows = source
       ? dbStatements.selectActivityDayMaxSource.all(offsetMs, sourceId, from, to)
       : dbStatements.selectActivityDayMaxAll.all(offsetMs, from, to)
@@ -1859,40 +2380,35 @@ function getCalendarSummary(rawSource, query = {}) {
     to,
     tzOffset,
     now,
-    retentionDays: clipSettings.clipRetentionDays,
+    retentionDays: 36500,
     totalClips,
     days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
   }
 }
 
-function getEvents(rawSource, query = {}) {
+async function getEvents(rawSource, query = {}) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const now = Date.now()
   const { from, to } = parseClipQueryRange(query, now)
-  const events = []
-  if (dbStatements) {
-    const rows = source
-      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), to, from)
-      : dbStatements.selectClipsByRange.all(to, from)
-    const labels = getSourceLabels()
-    for (const row of rows.sort((a, b) => b.started_at - a.started_at)) {
-      const recording = row.status === 'recording'
-      events.push({
-        id: `clip-${row.id}`,
-        type: 'video',
-        clipId: row.id,
-        sourceId: row.source_id,
-        sourceLabel: labels.get(row.source_id) || 'Stream',
-        startedAt: row.started_at,
-        endedAt: recording ? null : row.ended_at,
-        durationMs: clipDurationMs(row, now),
-        sizeBytes: row.size_bytes || 0,
-        status: row.status,
-        thumbnailUrl: row.thumb_path ? `/api/clips/${row.id}/thumb` : null,
-        videoUrl: `/api/clips/${row.id}/file`,
-      })
-    }
-  }
+  const videos = await scanArchiveVideos(source, from, to)
+  const events = videos
+    .filter(video => video.startedAt < to && video.endedAt >= from)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .map(video => ({
+      id: `clip-${video.id}`,
+      type: 'video',
+      clipId: video.id,
+      sourceId: video.sourceId,
+      sourceLabel: video.sourceLabel,
+      cameraFolder: video.cameraFolder,
+      startedAt: video.startedAt,
+      endedAt: video.endedAt,
+      durationMs: video.durationMs,
+      sizeBytes: video.sizeBytes,
+      status: 'completed',
+      thumbnailUrl: null,
+      videoUrl: `/api/clips/${video.id}/file`,
+    }))
   return { source, from, to, now, events }
 }
 
@@ -1922,11 +2438,15 @@ async function getStorageStats() {
     }
   }
   catch {}
-  const clipStats = dbStatements.selectClipStats.get()
-  const activeBytes = 0
-  const recording = 0
-  const clipCount = Number(clipStats?.count || 0)
-  const clipBytes = Number(clipStats?.bytes || 0) + activeBytes
+  const videos = await scanArchiveVideos('', null, null)
+  const clipCount = videos.length
+  const clipBytes = videos.reduce((sum, video) => sum + (video.sizeBytes || 0), 0)
+  let oldestAt = null
+  let newestAt = null
+  for (const video of videos) {
+    oldestAt = oldestAt === null ? video.startedAt : Math.min(oldestAt, video.startedAt)
+    newestAt = newestAt === null ? video.startedAt : Math.max(newestAt, video.startedAt)
+  }
   return {
     disk,
     database: {
@@ -1940,9 +2460,9 @@ async function getStorageStats() {
     clips: {
       count: clipCount,
       sizeBytes: clipBytes,
-      recording,
-      oldestAt: clipStats?.oldest ?? null,
-      newestAt: clipStats?.newest ?? null,
+      recording: 0,
+      oldestAt,
+      newestAt,
     },
     limits: {
       retentionDays: clipSettings.clipRetentionDays,
@@ -2054,24 +2574,6 @@ async function readJsonBody(req, limit = 16 * 1024) {
   }
 }
 
-async function serveClipThumbnail(req, res, filePath) {
-  let data
-  try {
-    data = await readFile(filePath)
-  }
-  catch {
-    sendJson(res, 404, { error: 'Thumbnail file not found' })
-    return
-  }
-  res.writeHead(200, {
-    'Content-Type': 'image/jpeg',
-    'Content-Length': data.length,
-    'Cache-Control': 'no-cache',
-    ...CORS_HEADERS,
-  })
-  res.end(req.method === 'HEAD' ? undefined : data)
-}
-
 async function serveClipFile(req, res, filePath) {
   let info
   try {
@@ -2157,7 +2659,8 @@ async function serveClipFile(req, res, filePath) {
  * Handles /api/* and /hls/*. Returns true if the request was handled by the relay.
  */
 export async function handleRelayRequest(req, res) {
-  const { pathname } = new URL(req.url || '/', 'http://localhost')
+  const parsedUrl = new URL(req.url || '/', 'http://localhost')
+  const { pathname } = parsedUrl
   if (!pathname.startsWith('/api/') && !pathname.startsWith('/hls/'))
     return false
 
@@ -2210,10 +2713,25 @@ export async function handleRelayRequest(req, res) {
     return true
   }
 
+  if (pathname === '/api/archive/download' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, await startArchiveDownload(body?.source, body?.date))
+    return true
+  }
+
+  if (pathname === '/api/archive/status' && method === 'GET') {
+    await monitorReady
+    const source = parsedUrl.searchParams.get('source') || ''
+    const date = parsedUrl.searchParams.get('date') || ''
+    sendJson(res, 200, { job: getArchiveJob(source, date) })
+    return true
+  }
+
   if (pathname === '/api/clips' && method === 'POST') {
     const body = await readJsonBody(req)
     await monitorReady
-    sendJson(res, 200, getMonitorClips(body?.source, body))
+    sendJson(res, 200, await getMonitorClips(body?.source, body))
     return true
   }
 
@@ -2225,33 +2743,19 @@ export async function handleRelayRequest(req, res) {
     if (!Number.isFinite(rawFrom) || !Number.isFinite(rawTo) || rawTo <= rawFrom)
       throw new RelayError(400, 'Invalid period')
     const source = typeof body?.source === 'string' ? body.source.trim() : ''
-    const rows = source
-      ? dbStatements.selectClipsBySourceRange.all(activityKey(source), rawTo, rawFrom)
-      : dbStatements.selectClipsByRange.all(rawTo, rawFrom)
-    let deleted = 0
-    for (const row of rows) {
-      if (row.status === 'recording')
-        continue
-      await removeClipRow(row)
-      deleted++
-    }
+    const deleted = await deleteArchiveVideos(source, rawFrom, rawTo)
     sendJson(res, 200, { ok: true, deleted })
     return true
   }
 
-  const clipMatch = pathname.match(/^\/api\/clips\/(\d+)$/)
+  const clipMatch = pathname.match(/^\/api\/clips\/([\w-]+)$/)
   if (clipMatch && method === 'DELETE') {
     await monitorReady
-    const row = dbStatements?.selectClipById.get(Number(clipMatch[1]))
-    if (!row) {
+    const deleted = await deleteArchiveVideoById(clipMatch[1])
+    if (!deleted) {
       sendJson(res, 404, { error: 'Clip not found' })
       return true
     }
-    if (row.status === 'recording') {
-      sendJson(res, 409, { error: 'Clip is still recording' })
-      return true
-    }
-    await removeClipRow(row)
     sendJson(res, 200, { ok: true })
     return true
   }
@@ -2259,38 +2763,34 @@ export async function handleRelayRequest(req, res) {
   if (pathname === '/api/calendar' && method === 'POST') {
     const body = await readJsonBody(req)
     await monitorReady
-    sendJson(res, 200, getCalendarSummary(body?.source, body))
+    sendJson(res, 200, await getCalendarSummary(body?.source, body))
     return true
   }
 
   if (pathname === '/api/events' && method === 'POST') {
     const body = await readJsonBody(req)
     await monitorReady
-    sendJson(res, 200, getEvents(body?.source, body))
+    sendJson(res, 200, await getEvents(body?.source, body))
     return true
   }
 
-  const clipFileMatch = pathname.match(/^\/api\/clips\/(\d+)\/file$/)
+  const clipFileMatch = pathname.match(/^\/api\/clips\/([\w-]+)\/file$/)
   if (clipFileMatch && (method === 'GET' || method === 'HEAD')) {
     await monitorReady
-    const row = dbStatements?.selectClipById.get(Number(clipFileMatch[1]))
-    if (!row) {
+    const relativePath = archiveRelativePathFromId(clipFileMatch[1])
+    const filePath = relativePath ? archiveFilePathFromRelative(relativePath) : null
+    if (!filePath) {
       sendJson(res, 404, { error: 'Clip not found' })
       return true
     }
-    await serveClipFile(req, res, path.join(CLIPS_DIR, path.basename(row.path)))
+    await serveClipFile(req, res, filePath)
     return true
   }
 
-  const clipThumbMatch = pathname.match(/^\/api\/clips\/(\d+)\/thumb$/)
+  const clipThumbMatch = pathname.match(/^\/api\/clips\/([\w-]+)\/thumb$/)
   if (clipThumbMatch && (method === 'GET' || method === 'HEAD')) {
     await monitorReady
-    const row = dbStatements?.selectClipById.get(Number(clipThumbMatch[1]))
-    if (!row?.thumb_path) {
-      sendJson(res, 404, { error: 'Thumbnail not found' })
-      return true
-    }
-    await serveClipThumbnail(req, res, path.join(CLIPS_DIR, path.basename(row.thumb_path)))
+    sendJson(res, 404, { error: 'Thumbnail not found' })
     return true
   }
 

@@ -25,12 +25,13 @@ const OVERVIEW_HEIGHT = 10
 const POLL_MS = 5000
 
 interface ClipInterval {
-  id: number
+  id: string
   startedAt: number
   endedAt: number | null
   durationMs: number
   sizeBytes: number
   status: string
+  videoUrl?: string
 }
 
 const store = useStorageStore()
@@ -198,7 +199,11 @@ function clipRangeText(clip: ClipInterval) {
   return `${formatTimeOfDay(clip.startedAt)} – ${formatTimeOfDay(end)} · ${seconds} s`
 }
 
-const selectedClipUrl = computed(() => selectedClip.value ? `/api/clips/${selectedClip.value.id}/file` : '')
+const selectedClipUrl = computed(() => {
+  if (!selectedClip.value)
+    return ''
+  return selectedClip.value.videoUrl || `/api/clips/${encodeURIComponent(selectedClip.value.id)}/file`
+})
 
 function closeClipModal() {
   selectedClip.value = null

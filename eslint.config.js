@@ -5,7 +5,7 @@ export default antfu({
   unocss: true,
   formatters: true,
   pnpm: true,
-  ignores: ['src/generated/**'],
+  ignores: ['src/generated/**', 'python-dvr/**'],
 }, {
   files: ['server/**/*.mjs', 'scripts/**/*.mjs'],
   rules: {

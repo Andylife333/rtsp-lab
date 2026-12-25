@@ -15,9 +15,10 @@ RUN pnpm build
 # ── Stage 2: runtime — Node + ffmpeg + built dist ───────────────────────
 FROM node:24-alpine AS production-stage
 
-# ffmpeg is required by the relay: ffprobe to inspect the stream and ffmpeg for RTSP → HLS
+# ffmpeg is required by the relay: ffprobe to inspect the stream, ffmpeg for RTSP → HLS and archive mp4
+# python3 runs python-dvr/debug_archive2.py for camera archive downloads
 # tzdata provides /usr/share/zoneinfo for the TZ env variable (Europe/Moscow)
-RUN apk add --no-cache ffmpeg tzdata
+RUN apk add --no-cache ffmpeg tzdata python3
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -26,6 +27,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 COPY --from=build-stage /app/dist ./dist
+COPY --from=build-stage /app/.env ./.env
+COPY --from=build-stage /app/python-dvr/*.py ./python-dvr/
 COPY package.json ./
 COPY server ./server
 RUN mkdir -p /app/data && chown node:node /app/data

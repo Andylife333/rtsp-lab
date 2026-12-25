@@ -12,4 +12,3 @@ test
 cypress
 *.log
 .DS_Store
-python-dvr

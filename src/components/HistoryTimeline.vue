@@ -20,7 +20,7 @@ interface CalendarCell {
 interface ClipEvent {
   id: string
   type: string
-  clipId: number
+  clipId: string
   sourceId: string
   sourceLabel: string
   startedAt: number
@@ -30,6 +30,23 @@ interface ClipEvent {
   status: string
   thumbnailUrl: string | null
   videoUrl: string
+}
+
+interface ArchiveJob {
+  date: string
+  cameraFolder: string
+  cameraNumber: number
+  status: 'running' | 'done' | 'error'
+  phase: string
+  index: number
+  total: number
+  processed: number
+  failed: number
+  percent: number
+  message: string
+  error: string | null
+  startedAt: number
+  finishedAt: number | null
 }
 
 const CAL_CELL = 8
@@ -56,8 +73,10 @@ const calendarHover = ref<{ cell: CalendarCell, date: CalendarDay | null, x: num
 const events = ref<ClipEvent[]>([])
 const eventsError = ref('')
 const selectedEvent = ref<ClipEvent | null>(null)
-const thumbFailed = ref<Record<number, boolean>>({})
-const deletingIds = ref<Record<number, boolean>>({})
+const thumbFailed = ref<Record<string, boolean>>({})
+const deletingIds = ref<Record<string, boolean>>({})
+const archiveJob = ref<ArchiveJob | null>(null)
+const archiveJobError = ref('')
 const periodDialogOpen = ref(false)
 const periodConfirm = ref(false)
 const periodBusy = ref(false)
@@ -74,6 +93,8 @@ let calendarRequest = 0
 let eventsRequest = 0
 let calendarTimer: ReturnType<typeof setInterval> | null = null
 let eventsTimer: ReturnType<typeof setInterval> | null = null
+let archiveStatusTimer: ReturnType<typeof setInterval> | null = null
+let archiveStatusRequest = 0
 let calendarResizeObserver: ResizeObserver | null = null
 
 function pad2(value: number) {
@@ -239,7 +260,11 @@ const eventRangeText = computed(() => {
   return `${formatTime(event.startedAt)} – ${formatTime(end)} · ${formatDuration(event.durationMs)}`
 })
 
-const selectedEventUrl = computed(() => selectedEvent.value ? `/api/clips/${selectedEvent.value.clipId}/file` : '')
+const selectedEventUrl = computed(() => {
+  if (!selectedEvent.value)
+    return ''
+  return selectedEvent.value.videoUrl || `/api/clips/${selectedEvent.value.clipId}/file`
+})
 
 function calendarCellStyle(cell: CalendarCell) {
   const day = calendarDays.value[cell.key]
@@ -312,9 +337,12 @@ function selectDay(cell: CalendarCell) {
   calendarHover.value = null
   yearMenuOpen.value = false
   streamMenuOpen.value = false
-  if (isFutureCell(cell) || cell.key === selectedDateKey.value)
+  if (isFutureCell(cell))
     return
-  selectedDateKey.value = cell.key
+  if (cell.key !== selectedDateKey.value)
+    selectedDateKey.value = cell.key
+  if (filterSource.value)
+    void triggerArchiveDownload(cell.key)
 }
 
 function toggleYearMenu() {
@@ -424,6 +452,57 @@ async function fetchEvents() {
   }
 }
 
+async function fetchArchiveStatus() {
+  const source = filterSource.value
+  const date = selectedDateKey.value
+  const my = ++archiveStatusRequest
+  if (!source) {
+    archiveJob.value = null
+    archiveJobError.value = ''
+    return
+  }
+  try {
+    const params = new URLSearchParams({ source, date })
+    const res = await fetch(`/api/archive/status?${params.toString()}`)
+    if (!res.ok)
+      return
+    const data = await res.json()
+    if (my !== archiveStatusRequest || source !== filterSource.value || date !== selectedDateKey.value)
+      return
+    const wasRunning = archiveJob.value?.status === 'running'
+    const job = data?.job || null
+    archiveJob.value = job
+    archiveJobError.value = ''
+    if (wasRunning && job && job.status !== 'running')
+      await Promise.all([fetchCalendar(), fetchEvents()])
+  }
+  catch {}
+}
+
+async function triggerArchiveDownload(dateKey: string) {
+  const source = filterSource.value
+  if (!source)
+    return
+  archiveStatusRequest++
+  archiveJobError.value = ''
+  try {
+    const res = await fetch('/api/archive/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, date: dateKey }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || dateKey !== selectedDateKey.value)
+      return
+    archiveJob.value = data?.job || null
+  }
+  catch (e) {
+    archiveJobError.value = e instanceof Error ? e.message : 'Failed to start archive download'
+  }
+}
+
 function openEvent(event: ClipEvent) {
   selectedEvent.value = event
 }
@@ -528,7 +607,7 @@ function onWindowKeydown(event: KeyboardEvent) {
     closeEventModal()
 }
 
-function onThumbError(clipId: number) {
+function onThumbError(clipId: string) {
   thumbFailed.value = { ...thumbFailed.value, [clipId]: true }
 }
 
@@ -551,12 +630,14 @@ watch([filterSource, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
   fetchEvents()
+  void fetchArchiveStatus()
 })
 
 onMounted(() => {
   store.hydrate()
   fetchCalendar()
   fetchEvents()
+  void fetchArchiveStatus()
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
   nextTick(() => {
@@ -568,6 +649,10 @@ onMounted(() => {
   })
   calendarTimer = setInterval(fetchCalendar, CALENDAR_POLL_MS)
   eventsTimer = setInterval(fetchEvents, EVENTS_POLL_MS)
+  archiveStatusTimer = setInterval(() => {
+    if (archiveJob.value?.status === 'running')
+      void fetchArchiveStatus()
+  }, 1000)
 })
 
 onBeforeUnmount(() => {
@@ -579,6 +664,8 @@ onBeforeUnmount(() => {
     clearInterval(calendarTimer)
   if (eventsTimer)
     clearInterval(eventsTimer)
+  if (archiveStatusTimer)
+    clearInterval(archiveStatusTimer)
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
 })
@@ -761,6 +848,26 @@ onBeforeUnmount(() => {
         <div>Clips: {{ calendarHover.date?.clipCount ?? 0 }}</div>
         <div>Duration: {{ formatDuration(calendarHover.date?.durationMs ?? 0) }}</div>
         <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
+      </div>
+
+      <div v-if="filterSource && (archiveJob || archiveJobError)" class="mt-4 border border-gray-200 rounded p-3 dark:border-gray-700">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-medium">{{ archiveJob?.message || 'Preparing archive download…' }}</span>
+          <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob?.percent ?? 0 }}%</span>
+        </div>
+        <div class="mt-1.5 h-2 w-full overflow-hidden rounded bg-gray-500/15">
+          <div
+            class="h-full bg-teal-600 transition-all duration-300"
+            :class="{ 'animate-pulse': archiveJob?.status === 'running' }"
+            :style="{ width: `${archiveJob?.percent ?? 0}%` }"
+          />
+        </div>
+        <p v-if="archiveJobError" class="mt-1.5 text-red-600 dark:text-red-400">
+          {{ archiveJobError }}
+        </p>
+        <p v-else-if="archiveJob?.error" class="mt-1.5 text-red-600 dark:text-red-400">
+          {{ archiveJob.error }}
+        </p>
       </div>
 
       <div class="mt-4">

@@ -4,6 +4,20 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.22.0] - 2026-12-25
+
+### Added
+
+- **Folder-based camera archive**: the calendar, Events feed, horizontal timeline and stats now read MP4 recordings from `OUTPUT_DIR` (`.env`, default `/srv/rtsp-lab/recordings`) instead of the legacy clips SQLite table. Stream `#N` maps to `camera_00N`; recordings use `camera_001/YYYY-MM-DD/HH-MM-SS_NNNN/video.mp4` plus `meta.json` (`startedAt`, `endedAt`, `durationMs`). Old SQLite clips are no longer shown; folder recordings can be streamed with Range support and deleted individually or for a period.
+- **Archive download from calendar**: clicking a calendar day while a specific stream is selected triggers `python-dvr/debug_archive2.py` in the background (via Node in the app container). `start`/`end` are passed as `YYYY-MM-DD 00:00:00` / `YYYY-MM-DD 23:59:59`; host, user and password are parsed from the saved stream's `rtsp://` URL. The script uses `dvrip.py` + `download_archive.py` logic to download camera files, convert them to MP4 with `FPS` from `.env`, write metadata and delete the source file; already existing recordings are skipped.
+- **Download progress**: a progress bar below the calendar and above Events shows percentage and status (`Searching recordings…`, `N/M - downloading source file from camera #K`, `N/M - transcoding to mp4`, `already exists`, `done`). Progress is polled via `GET /api/archive/status?source=...&date=...` and starts via `POST /api/archive/download`.
+- Docker runtime now includes `python3` and the Python scripts; Compose bind-mounts `/srv/rtsp-lab/recordings`.
+
+### Changed
+
+- `POST /api/calendar`, `POST /api/events`, `POST /api/clips`, `GET /api/clips/:id/file`, `DELETE /api/clips/:id` and `POST /api/clips/delete` now serve folder recordings; `GET /api/clips/:id/thumb` returns `404` (no thumbnails yet).
+- `GET /api/stats` clip counters now reflect folder recordings.
+
 ## [1.21.1] - 2026-12-25
 
 ### Changed
@@ -442,6 +456,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.22.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.22.0
 [1.21.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.1
 [1.21.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.21.0
 [1.20.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.20.0
