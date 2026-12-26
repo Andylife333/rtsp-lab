@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.4] - 2026-12-26
+
+### Changed
+
+- Archive progress block is now borderless and the progress bar has no rounded corners; a **Stop** button is attached to the right of the bar.
+- `POST /api/archive/stop` stops the running Python archive job (kills its process group); the UI hides the progress block and refreshes events/calendar. Partial downloads use a `.part` file so an interrupted download is safely restarted on the next click.
+
 ## [1.23.3] - 2026-12-26
 
 ### Changed
@@ -489,6 +496,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.4
 [1.23.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.3
 [1.23.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.2
 [1.23.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.1

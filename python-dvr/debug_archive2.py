@@ -366,6 +366,7 @@ def main():
             existing = find_existing_recording(day_dir, folder_name, begin_time, original_name)
             if existing is not None:
                 (existing / f"source.{codec}").unlink(missing_ok=True)
+                (existing / f"source.{codec}.part").unlink(missing_ok=True)
                 (existing / f"video_src.{codec}").unlink(missing_ok=True)
                 (existing / "audio_src.g711a").unlink(missing_ok=True)
                 processed += 1
@@ -384,6 +385,7 @@ def main():
             rec_dir = day_dir / folder_name
             rec_dir.mkdir(parents=True, exist_ok=True)
             source_path = rec_dir / f"source.{codec}"
+            part_path = rec_dir / f"source.{codec}.part"
             mp4_path = rec_dir / "video.mp4"
             meta_path = rec_dir / "meta.json"
 
@@ -399,14 +401,16 @@ def main():
 
             try:
                 if not source_path.exists() or source_path.stat().st_size == 0:
+                    part_path.unlink(missing_ok=True)
                     cam.download_file(
                         begin_time,
                         end_time,
                         original_name,
-                        str(source_path),
+                        str(part_path),
                     )
-                    if not source_path.exists() or source_path.stat().st_size == 0:
+                    if not part_path.exists() or part_path.stat().st_size == 0:
                         raise RuntimeError("Downloaded file is empty")
+                    part_path.replace(source_path)
 
                 emit_progress(
                     "transcoding",
@@ -464,6 +468,7 @@ def main():
                     item=str(mp4_path.relative_to(OUTPUT_DIR)),
                 )
             except Exception as error:
+                part_path.unlink(missing_ok=True)
                 failed += 1
                 processed += 1
                 log(f"[{index}/{total}] {begin_time} — failed: {error}")

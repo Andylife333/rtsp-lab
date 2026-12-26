@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.3'
+export const APP_VERSION = '1.23.4'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.4',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Archive progress block is now borderless and the progress bar has no rounded corners; a Stop button is attached to the right of the bar.',
+          'POST /api/archive/stop stops the running Python archive job (kills its process group); the UI hides the progress block and refreshes events/calendar. Partial downloads use a .part file so an interrupted download is safely restarted on the next click.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.3',
     date: '2026-12-26',

@@ -2173,6 +2173,45 @@ function handleArchiveProgressLine(job, line) {
   catch {}
 }
 
+function killArchiveProcess(proc) {
+  if (!proc || proc.exitCode !== null)
+    return
+  const kill = (signal) => {
+    try {
+      if (process.platform !== 'win32' && proc.pid)
+        process.kill(-proc.pid, signal)
+      else
+        proc.kill(signal)
+    }
+    catch {
+      try {
+        proc.kill(signal)
+      }
+      catch {}
+    }
+  }
+  kill('SIGTERM')
+  const timer = setTimeout(() => {
+    if (proc.exitCode === null)
+      kill('SIGKILL')
+  }, 2000)
+  timer.unref?.()
+}
+
+async function stopArchiveDownload(rawSource, rawDate) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const date = typeof rawDate === 'string' ? rawDate.trim() : ''
+  const job = archiveJobs.get(archiveJobKey(source, date))
+  if (!job)
+    return { job: null }
+  if (job.status === 'running') {
+    job.stopRequested = true
+    job.message = 'Stopping...'
+    killArchiveProcess(job.proc)
+  }
+  return { job: publicArchiveJob(job) }
+}
+
 async function startArchiveDownload(rawSource, rawDate) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const date = typeof rawDate === 'string' ? rawDate.trim() : ''
@@ -2219,6 +2258,8 @@ async function startArchiveDownload(rawSource, rawDate) {
     error: null,
     startedAt: Date.now(),
     finishedAt: null,
+    proc: null,
+    stopRequested: false,
   }
   archiveJobs.set(key, job)
 
@@ -2247,6 +2288,7 @@ async function startArchiveDownload(rawSource, rawDate) {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      detached: process.platform !== 'win32',
     })
   }
   catch (err) {
@@ -2256,6 +2298,7 @@ async function startArchiveDownload(rawSource, rawDate) {
     job.finishedAt = Date.now()
     return { job: publicArchiveJob(job) }
   }
+  job.proc = proc
 
   let stdoutBuf = ''
   let stderrBuf = ''
@@ -2276,6 +2319,14 @@ async function startArchiveDownload(rawSource, rawDate) {
   proc.on('error', (err) => {
     if (job.finishedAt)
       return
+    job.proc = null
+    if (job.stopRequested) {
+      job.status = 'stopped'
+      job.phase = 'stopped'
+      job.message = 'Stopped'
+      job.finishedAt = Date.now()
+      return
+    }
     job.status = 'error'
     job.error = err.code === 'ENOENT' ? 'python3 not found in the app container' : err.message
     job.message = job.error
@@ -2286,6 +2337,14 @@ async function startArchiveDownload(rawSource, rawDate) {
       handleArchiveProgressLine(job, stdoutBuf.trim())
     if (job.finishedAt)
       return
+    job.proc = null
+    if (job.stopRequested) {
+      job.status = 'stopped'
+      job.phase = 'stopped'
+      job.message = 'Stopped'
+      job.finishedAt = Date.now()
+      return
+    }
     if (code === 0 && job.status !== 'error') {
       job.status = 'done'
       job.phase = 'done'
@@ -2849,6 +2908,13 @@ export async function handleRelayRequest(req, res) {
     const body = await readJsonBody(req)
     await monitorReady
     sendJson(res, 200, await startArchiveDownload(body?.source, body?.date))
+    return true
+  }
+
+  if (pathname === '/api/archive/stop' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, await stopArchiveDownload(body?.source, body?.date))
     return true
   }
 

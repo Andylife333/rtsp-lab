@@ -514,6 +514,37 @@ async function fetchArchiveStatus() {
   catch {}
 }
 
+async function stopArchiveDownload() {
+  const source = filterSource.value
+  const date = selectedDateKey.value
+  if (!source)
+    return
+  archiveJobError.value = ''
+  try {
+    const res = await fetch('/api/archive/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, date }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || date !== selectedDateKey.value)
+      return
+    const job = data?.job || null
+    if (job && job.status === 'running') {
+      archiveJob.value = job
+    }
+    else {
+      archiveJob.value = null
+      await Promise.all([fetchCalendar(), fetchEvents()])
+    }
+  }
+  catch (e) {
+    archiveJobError.value = e instanceof Error ? e.message : 'Failed to stop archive download'
+  }
+}
+
 async function triggerArchiveDownload(dateKey: string) {
   const source = filterSource.value
   if (!source)
@@ -899,17 +930,26 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="filterSource && (archiveJob || archiveJobError)" class="mt-4">
-        <div v-if="archiveJob" class="border border-gray-200 rounded p-3 dark:border-gray-700">
+        <div v-if="archiveJob">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
             <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob.percent }}%</span>
           </div>
-          <div class="mt-1.5 h-2 w-full overflow-hidden rounded bg-gray-500/15">
-            <div
-              class="h-full bg-teal-600 transition-all duration-300"
-              :class="{ 'animate-pulse': archiveJob.status === 'running' }"
-              :style="{ width: `${archiveJob.percent}%` }"
-            />
+          <div class="mt-1.5 flex items-center gap-1">
+            <div class="h-2 flex-1 overflow-hidden bg-gray-500/15">
+              <div
+                class="h-full bg-teal-600 transition-all duration-300"
+                :class="{ 'animate-pulse': archiveJob.status === 'running' }"
+                :style="{ width: `${archiveJob.percent}%` }"
+              />
+            </div>
+            <button
+              type="button"
+              class="shrink-0 cursor-pointer border border-red-500/50 rounded px-2 py-0.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+              @click="stopArchiveDownload"
+            >
+              Stop
+            </button>
           </div>
         </div>
         <p v-if="archiveJobError" class="mt-1.5 text-red-600 dark:text-red-400">
