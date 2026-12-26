@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.9] - 2026-12-26
+
+### Changed
+
+- Calendar grid is centered horizontally in the panel; the gap between weekday labels and the day grid is increased (`CAL_WEEKDAY_GAP = 10px`).
+- Clicking a calendar day with a specific stream selected no longer starts the camera request immediately: a centered button `Request to the device — #N — <stream>` appears in the progress area; clicking it starts the Python download and shows the progress bar.
+
 ## [1.23.8] - 2026-12-26
 
 ### Changed
@@ -523,6 +530,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.9]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.9
 [1.23.8]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.8
 [1.23.7]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.7
 [1.23.6]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.6

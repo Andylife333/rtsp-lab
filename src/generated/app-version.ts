@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.8'
+export const APP_VERSION = '1.23.9'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.9',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Calendar grid is centered horizontally in the panel; the gap between weekday labels and the day grid is increased (CAL_WEEKDAY_GAP = 10px).',
+          'Clicking a calendar day with a specific stream selected no longer starts the camera request immediately: a centered button Request to the device — #N — <stream> appears in the progress area; clicking it starts the Python download and shows the progress bar.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.8',
     date: '2026-12-26',

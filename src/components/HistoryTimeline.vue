@@ -50,9 +50,17 @@ interface ArchiveJob {
   finishedAt: number | null
 }
 
+interface ArchivePrompt {
+  source: string
+  date: string
+  cameraNumber: number
+  label: string
+}
+
 const CAL_CELL = 8
 const CAL_GAP = 2
-const CAL_WEEKDAY_WIDTH = 20
+const CAL_WEEKDAY_WIDTH = 18
+const CAL_WEEKDAY_GAP = 10
 const MIN_CAL_CELL = 4
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -80,6 +88,7 @@ const eventVideoEl = ref<HTMLVideoElement | null>(null)
 const thumbFailed = ref<Record<string, boolean>>({})
 const deletingIds = ref<Record<string, boolean>>({})
 const archiveJob = ref<ArchiveJob | null>(null)
+const archivePrompt = ref<ArchivePrompt | null>(null)
 const archiveJobError = ref('')
 const periodDialogOpen = ref(false)
 const periodConfirm = ref(false)
@@ -172,11 +181,16 @@ const streamOptions = computed(() => {
   return options
 })
 
-const filterSource = computed(() => streamOptions.value.find(option => option.value === filterKey.value)?.source ?? '')
+const filterStreamOption = computed(() => streamOptions.value.find(option => option.value === filterKey.value) ?? null)
+const filterSource = computed(() => filterStreamOption.value?.source ?? '')
 const filterLabel = computed(() => {
   if (!filterSource.value)
     return 'All streams'
-  return streamOptions.value.find(option => option.value === filterKey.value)?.label || 'Stream'
+  return filterStreamOption.value?.label || 'Stream'
+})
+const archivePromptLabel = computed(() => {
+  const prompt = archivePrompt.value
+  return prompt ? `Request to the device — #${prompt.cameraNumber} — ${prompt.label}` : ''
 })
 const selectedDayStart = computed(() => dateKeyToMs(selectedDateKey.value))
 const selectedDayEnd = computed(() => nextDateKeyMs(selectedDateKey.value))
@@ -228,7 +242,7 @@ const calendarCellSize = computed(() => {
   if (!count || available <= 0)
     return CAL_CELL
   const gapTotal = (count - 1) * CAL_GAP
-  const size = (available - CAL_WEEKDAY_WIDTH - gapTotal) / count
+  const size = (available - CAL_WEEKDAY_WIDTH - CAL_WEEKDAY_GAP - gapTotal) / count
   return Math.max(MIN_CAL_CELL, Math.floor(size))
 })
 
@@ -246,21 +260,21 @@ const calendarMonthLabels = computed(() => {
       continue
     labels.push({
       label: MONTH_LABELS[month],
-      right: CAL_WEEKDAY_WIDTH + (lastColumn + 1) * (cell + CAL_GAP) - CAL_GAP,
+      right: CAL_WEEKDAY_WIDTH + CAL_WEEKDAY_GAP + (lastColumn + 1) * (cell + CAL_GAP) - CAL_GAP,
       monthIndex: month,
     })
   }
   return labels
 })
 
-const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
+const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + CAL_WEEKDAY_GAP + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
 
 const calendarGridStyle = computed(() => ({
-  gridTemplateColumns: `${CAL_WEEKDAY_WIDTH - CAL_GAP}px repeat(${calendarWeeks.value.length}, ${calendarCellSize.value}px)`,
+  gridTemplateColumns: `repeat(${calendarWeeks.value.length}, ${calendarCellSize.value}px)`,
   gridTemplateRows: `repeat(7, ${calendarCellSize.value}px)`,
   columnGap: `${CAL_GAP}px`,
   rowGap: `${CAL_GAP}px`,
-  width: `${calendarGridWidth.value}px`,
+  width: `${calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP}px`,
 }))
 
 function updateCalendarWidth() {
@@ -378,8 +392,16 @@ function selectDay(cell: CalendarCell) {
     return
   if (cell.key !== selectedDateKey.value)
     selectedDateKey.value = cell.key
-  if (filterSource.value)
-    void triggerArchiveDownload(cell.key)
+  if (filterSource.value && filterStreamOption.value) {
+    archiveJob.value = null
+    archiveJobError.value = ''
+    archivePrompt.value = {
+      source: filterSource.value,
+      date: cell.key,
+      cameraNumber: Number(filterStreamOption.value.value) + 1,
+      label: filterStreamOption.value.label,
+    }
+  }
 }
 
 function toggleYearMenu() {
@@ -557,10 +579,13 @@ async function stopArchiveDownload() {
   }
 }
 
-async function triggerArchiveDownload(dateKey: string) {
-  const source = filterSource.value
-  if (!source)
+async function triggerArchiveDownload() {
+  const prompt = archivePrompt.value
+  if (!prompt)
     return
+  const source = prompt.source
+  const dateKey = prompt.date
+  archivePrompt.value = null
   archiveStatusRequest++
   archiveJobError.value = ''
   try {
@@ -720,6 +745,8 @@ watch([filterSource, selectedYear], () => {
 watch([filterSource, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
+  if (archivePrompt.value && (archivePrompt.value.source !== filterSource.value || archivePrompt.value.date !== selectedDateKey.value))
+    archivePrompt.value = null
   fetchEvents()
   void fetchArchiveStatus()
 })
@@ -864,7 +891,7 @@ onBeforeUnmount(() => {
       </p>
 
       <div ref="calendarWrapEl" class="mt-3 overflow-x-auto pb-1">
-        <div class="relative" :style="{ width: `${calendarGridWidth}px`, paddingTop: '15px' }">
+        <div class="relative mx-auto" :style="{ width: `${calendarGridWidth}px`, paddingTop: '15px' }">
           <span
             v-for="month in calendarMonthLabels"
             :key="month.monthIndex"
@@ -873,42 +900,48 @@ onBeforeUnmount(() => {
             :style="{ left: `${month.right}px`, transform: 'translateX(-100%)' }"
           >{{ month.label }}</span>
 
-          <div class="calendar-grid" :style="calendarGridStyle">
+          <div class="flex items-start">
             <div
-              v-for="(label, dayIndex) in WEEKDAY_LABELS"
-              :key="dayIndex"
-              class="text-right text-[8px] text-gray-500 leading-none dark:text-gray-400"
-              :style="{ gridColumn: '1', gridRow: `${dayIndex + 1}` }"
+              class="calendar-weekdays shrink-0"
+              :style="{ width: `${CAL_WEEKDAY_WIDTH}px`, marginRight: `${CAL_WEEKDAY_GAP}px`, gridTemplateRows: `repeat(7, ${calendarCellSize}px)`, rowGap: `${CAL_GAP}px` }"
             >
-              {{ label }}
+              <div
+                v-for="(label, dayIndex) in WEEKDAY_LABELS"
+                :key="dayIndex"
+                class="text-right text-[8px] text-gray-500 leading-none dark:text-gray-400"
+              >
+                {{ label }}
+              </div>
             </div>
 
-            <template v-for="(week, weekIndex) in calendarWeeks" :key="weekIndex">
-              <template v-for="(cell, dayIndex) in week" :key="dayIndex">
-                <button
-                  v-if="cell"
-                  type="button"
-                  class="cal-cell"
-                  :class="calendarCellClasses(cell)"
-                  :style="[calendarCellStyle(cell), { gridColumn: `${weekIndex + 2}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
-                  :aria-label="calendarCellTitle(cell)"
-                  :aria-pressed="cell.key === selectedDateKey"
-                  :aria-disabled="isFutureCell(cell) ? 'true' : undefined"
-                  :tabindex="isFutureCell(cell) ? -1 : undefined"
-                  :data-date="cell.key"
-                  @click="selectDay(cell)"
-                  @mouseenter="onCalendarCellEnter(cell, $event)"
-                  @focus="onCalendarCellEnter(cell, $event)"
-                  @mouseleave="onCalendarCellLeave"
-                  @blur="onCalendarCellLeave"
-                />
-                <span
-                  v-else
-                  class="block"
-                  :style="{ gridColumn: `${weekIndex + 2}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }"
-                />
+            <div class="calendar-grid" :style="calendarGridStyle">
+              <template v-for="(week, weekIndex) in calendarWeeks" :key="weekIndex">
+                <template v-for="(cell, dayIndex) in week" :key="dayIndex">
+                  <button
+                    v-if="cell"
+                    type="button"
+                    class="cal-cell"
+                    :class="calendarCellClasses(cell)"
+                    :style="[calendarCellStyle(cell), { gridColumn: `${weekIndex + 1}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
+                    :aria-label="calendarCellTitle(cell)"
+                    :aria-pressed="cell.key === selectedDateKey"
+                    :aria-disabled="isFutureCell(cell) ? 'true' : undefined"
+                    :tabindex="isFutureCell(cell) ? -1 : undefined"
+                    :data-date="cell.key"
+                    @click="selectDay(cell)"
+                    @mouseenter="onCalendarCellEnter(cell, $event)"
+                    @focus="onCalendarCellEnter(cell, $event)"
+                    @mouseleave="onCalendarCellLeave"
+                    @blur="onCalendarCellLeave"
+                  />
+                  <span
+                    v-else
+                    class="block"
+                    :style="{ gridColumn: `${weekIndex + 1}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }"
+                  />
+                </template>
               </template>
-            </template>
+            </div>
           </div>
         </div>
       </div>
@@ -926,7 +959,7 @@ onBeforeUnmount(() => {
         <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
       </div>
 
-      <div v-if="filterSource && (archiveJob || archiveJobError)" class="mt-4">
+      <div v-if="filterSource && (archivePrompt || archiveJob || archiveJobError)" class="mt-4">
         <div v-if="archiveJob">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
@@ -948,6 +981,15 @@ onBeforeUnmount(() => {
               Stop
             </button>
           </div>
+        </div>
+        <div v-else-if="archivePrompt" class="flex justify-center">
+          <button
+            type="button"
+            class="cursor-pointer border border-teal-600/50 px-4 py-1.5 text-xs text-teal-700 font-medium hover:bg-teal-600/10 dark:text-teal-300"
+            @click="triggerArchiveDownload"
+          >
+            {{ archivePromptLabel }}
+          </button>
         </div>
         <p v-if="archiveJobError" class="mt-1.5 text-red-600 dark:text-red-400">
           {{ archiveJobError }}
@@ -1183,6 +1225,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.calendar-weekdays,
 .calendar-grid {
   display: grid;
   align-items: stretch;
