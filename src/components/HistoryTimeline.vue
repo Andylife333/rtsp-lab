@@ -1292,6 +1292,8 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 1px;
+  background-color: rgba(148, 163, 184, 0.16);
+  cursor: pointer;
 }
 
 /* .calendar-grid {

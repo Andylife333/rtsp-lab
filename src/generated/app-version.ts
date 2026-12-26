@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.10'
+export const APP_VERSION = '1.23.11'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.11',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Restored the base day-cell background color and pointer cursor on .cal-cell (lost after the calendar CSS refactor), fixing alternating month colors (Jan/Mar/May/Jul/Sep/Nov were transparent while Feb/Apr/Jun/Aug/Oct/Dec had the alternate shade).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.10',
     date: '2026-12-26',

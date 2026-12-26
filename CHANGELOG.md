@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.11] - 2026-12-26
+
+### Fixed
+
+- Restored the base day-cell background color and pointer cursor on `.cal-cell` (lost after the calendar CSS refactor), fixing alternating month colors (Jan/Mar/May/Jul/Sep/Nov were transparent while Feb/Apr/Jun/Aug/Oct/Dec had the alternate shade).
+
 ## [1.23.10] - 2026-12-26
 
 ### Changed
@@ -538,6 +544,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.11]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.11
 [1.23.10]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.10
 [1.23.9]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.9
 [1.23.8]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.8
