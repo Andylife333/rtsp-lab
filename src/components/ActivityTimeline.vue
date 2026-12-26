@@ -754,16 +754,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrapperEl" class="relative mt-3 border border-gray-200 rounded p-3 text-xs dark:border-gray-700">
+  <div ref="wrapperEl" class="relative mt-3 border border-gray-200 p-3 text-xs dark:border-gray-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-sm font-medium">Activity timeline</span>
-        <span class="rounded bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium font-mono dark:text-teal-300" aria-label="Date and current time">{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
+        <span class="bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium font-mono dark:text-teal-300" aria-label="Date and current time">{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :title="monitorError || statusLabel"
         >
-          <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="statusDotClass" />
+          <span class="h-1.5 w-1.5 shrink-0" :class="statusDotClass" />
           {{ statusLabel }}
         </span>
       </div>
@@ -772,19 +772,19 @@ onBeforeUnmount(() => {
         <span class="inline-flex items-center gap-1">
           low
           <span
-            class="inline-block h-2 w-14 rounded-sm"
+            class="inline-block h-2 w-14"
             style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
           />
           high
         </span>
         <span class="group relative inline-flex">
           <span
-            class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 rounded-full text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
             role="img"
             tabindex="0"
             :aria-label="hintText"
           >?</span>
-          <span class="pointer-events-none invisible absolute right-0 top-full z-30 mt-1 w-max rounded bg-gray-900/95 px-2 py-1 text-left text-[11px] text-white normal-case shadow-lg group-focus-within:visible group-hover:visible">
+          <span class="pointer-events-none invisible absolute right-0 top-full z-30 mt-1 w-max bg-gray-900/95 px-2 py-1 text-left text-[11px] text-white normal-case shadow-lg group-focus-within:visible group-hover:visible">
             <span v-for="(line, index) in hintLines" :key="index" class="block whitespace-nowrap">{{ line }}</span>
           </span>
         </span>
@@ -815,13 +815,13 @@ onBeforeUnmount(() => {
       <!-- Labels overlay the strips; the heatmaps continue underneath them -->
       <div class="pointer-events-none absolute inset-y-0 left-2 flex flex-col select-none">
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }">
-          <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Video</span>
+          <span class="bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Video</span>
         </div>
         <div :style="{ height: `${ROW_GAP}px` }" />
         <div :style="{ height: `${CLIP_STRIP_HEIGHT}px` }" />
         <div :style="{ height: `${ROW_GAP}px` }" />
         <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
-          <span class="rounded-sm bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Audio</span>
+          <span class="bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Audio</span>
         </div>
         <div :style="{ height: `${AXIS_HEIGHT}px` }" />
       </div>
@@ -830,19 +830,19 @@ onBeforeUnmount(() => {
     <div class="relative mt-2" title="Day overview — click or drag to scroll the timeline">
       <canvas
         ref="overviewCanvasEl"
-        class="block h-2.5 w-full cursor-pointer touch-none rounded-sm"
+        class="block h-2.5 w-full cursor-pointer touch-none"
         aria-label="Day overview — click or drag to scroll the timeline"
         @pointerdown="onOverviewPointerDown"
       />
       <div
-        class="pointer-events-none absolute inset-y-0 border border-teal-300/80 rounded-sm bg-white/10"
+        class="pointer-events-none absolute inset-y-0 border border-teal-300/80 bg-white/10"
         :style="{ left: `${overviewMetrics.leftPct}%`, width: `${overviewMetrics.widthPct}%` }"
       />
     </div>
 
     <div
       v-if="hover.visible"
-      class="pointer-events-none absolute z-20 rounded bg-gray-900/95 px-2 py-1 text-[11px] text-white shadow-lg"
+      class="pointer-events-none absolute z-20 bg-gray-900/95 px-2 py-1 text-[11px] text-white shadow-lg"
       :style="{ left: `${hover.x}px`, top: `${hover.y}px`, transform: 'translate(-50%, -120%)' }"
     >
       <div class="font-mono">
@@ -865,12 +865,12 @@ onBeforeUnmount(() => {
         aria-label="Clip playback"
         @click.self="closeClipModal"
       >
-        <div class="max-w-3xl w-full overflow-hidden border border-gray-300 rounded-lg bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
+        <div class="max-w-3xl w-full overflow-hidden border border-gray-300 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
             <span class="font-mono">{{ clipRangeText(selectedClip) }}</span>
             <button
               type="button"
-              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
               title="Close"
               @click="closeClipModal"

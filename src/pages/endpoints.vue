@@ -65,10 +65,10 @@ onMounted(() => {
       Endpoints
     </h1>
     <p class="mt-1 text-gray-500 dark:text-gray-400">
-      Cloud and notification endpoints. Stored as the <code class="rounded bg-gray-500/10 px-1 text-xs font-mono">endpoints</code> array in the config JSON.
+      Cloud and notification endpoints. Stored as the <code class="bg-gray-500/10 px-1 text-xs font-mono">endpoints</code> array in the config JSON.
     </p>
 
-    <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+    <section class="mt-4 border border-gray-200 p-4 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-medium">
           WebDAV
@@ -91,7 +91,7 @@ onMounted(() => {
             placeholder="https://webdav.example.com/remote.php/dav/files/user/"
             spellcheck="false"
             autocomplete="off"
-            class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+            class="mt-1 w-full border border-gray-300 bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           >
         </label>
 
@@ -103,7 +103,7 @@ onMounted(() => {
             placeholder="/rtsp-lab"
             spellcheck="false"
             autocomplete="off"
-            class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+            class="mt-1 w-full border border-gray-300 bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           >
         </label>
 
@@ -114,7 +114,7 @@ onMounted(() => {
             type="text"
             autocomplete="off"
             spellcheck="false"
-            class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
+            class="mt-1 w-full border border-gray-300 bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
           >
         </label>
 
@@ -124,13 +124,13 @@ onMounted(() => {
             v-model="webdavDraft.password"
             type="password"
             autocomplete="new-password"
-            class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
+            class="mt-1 w-full border border-gray-300 bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600"
           >
         </label>
       </div>
     </section>
 
-    <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+    <section class="mt-4 border border-gray-200 p-4 dark:border-gray-700">
       <h2 class="font-medium">
         Email
       </h2>
@@ -145,7 +145,7 @@ onMounted(() => {
           placeholder="alerts@example.com"
           autocomplete="off"
           spellcheck="false"
-          class="mt-1 w-full border border-gray-300 rounded bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          class="mt-1 w-full border border-gray-300 bg-transparent px-3 py-2 text-sm outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
         >
       </label>
     </section>
@@ -154,7 +154,7 @@ onMounted(() => {
       <span v-if="hasChanges" class="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
       <button
         type="button"
-        class="cursor-pointer rounded bg-teal-600 px-4 py-1.5 text-sm text-white font-medium disabled:cursor-default hover:bg-teal-700 disabled:opacity-40"
+        class="cursor-pointer bg-teal-600 px-4 py-1.5 text-sm text-white font-medium disabled:cursor-default hover:bg-teal-700 disabled:opacity-40"
         :disabled="!hasChanges"
         @click="save"
       >

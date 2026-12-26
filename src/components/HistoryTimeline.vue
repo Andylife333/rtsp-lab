@@ -752,13 +752,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mt-3 text-xs">
-    <section ref="calendarSectionEl" class="relative border border-gray-200 rounded p-3 dark:border-gray-700">
+    <section ref="calendarSectionEl" class="relative border border-gray-200 p-3 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
           <div ref="yearDropdownEl" class="relative">
             <button
               type="button"
-              class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
+              class="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
               :aria-expanded="yearMenuOpen"
               aria-haspopup="listbox"
               @click="toggleYearMenu"
@@ -768,7 +768,7 @@ onBeforeUnmount(() => {
             </button>
             <div
               v-if="yearMenuOpen"
-              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 rounded bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
               role="listbox"
               aria-label="Year"
             >
@@ -778,9 +778,7 @@ onBeforeUnmount(() => {
                 type="button"
                 role="option"
                 class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
-                :class="year === selectedYear
-                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
-                  : 'hover:bg-gray-500/10'"
+                :class="year === selectedYear ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
                 :aria-selected="year === selectedYear"
                 @click="setYear(year)"
               >
@@ -792,7 +790,7 @@ onBeforeUnmount(() => {
           <div ref="streamDropdownEl" class="relative">
             <button
               type="button"
-              class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
+              class="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
               :aria-expanded="streamMenuOpen"
               aria-haspopup="listbox"
               @click="toggleStreamMenu"
@@ -802,7 +800,7 @@ onBeforeUnmount(() => {
             </button>
             <div
               v-if="streamMenuOpen"
-              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 rounded bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
               role="listbox"
               aria-label="Stream filter"
             >
@@ -810,9 +808,7 @@ onBeforeUnmount(() => {
                 type="button"
                 role="option"
                 class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
-                :class="!filterSource
-                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
-                  : 'hover:bg-gray-500/10'"
+                :class="!filterSource ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
                 :aria-selected="!filterSource"
                 @click="setFilter('')"
               >
@@ -824,9 +820,7 @@ onBeforeUnmount(() => {
                 type="button"
                 role="option"
                 class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
-                :class="option.value === filterKey
-                  ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300'
-                  : 'hover:bg-gray-500/10'"
+                :class="option.value === filterKey ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
                 :aria-selected="option.value === filterKey"
                 @click="setFilter(option.value)"
               >
@@ -839,11 +833,11 @@ onBeforeUnmount(() => {
         <span class="inline-flex items-center gap-1 text-[10px] text-gray-500 dark:text-gray-400">
           less
           <span class="inline-flex gap-0.5">
-            <span class="h-2 w-2 rounded-sm bg-gray-500/20" />
-            <span class="h-2 w-2 rounded-sm bg-teal-500/30" />
-            <span class="h-2 w-2 rounded-sm bg-teal-500/55" />
-            <span class="h-2 w-2 rounded-sm bg-teal-500/80" />
-            <span class="h-2 w-2 rounded-sm bg-teal-600" />
+            <span class="h-2 w-2 bg-gray-500/20" />
+            <span class="h-2 w-2 bg-teal-500/30" />
+            <span class="h-2 w-2 bg-teal-500/55" />
+            <span class="h-2 w-2 bg-teal-500/80" />
+            <span class="h-2 w-2 bg-teal-600" />
           </span>
           more
         </span>
@@ -918,7 +912,7 @@ onBeforeUnmount(() => {
 
       <div
         v-if="calendarHover"
-        class="pointer-events-none absolute z-30 w-40 rounded bg-gray-900/95 px-2 py-1 text-[11px] text-white shadow-lg"
+        class="pointer-events-none absolute z-30 w-40 bg-gray-900/95 px-2 py-1 text-[11px] text-white shadow-lg"
         :style="{ left: `${calendarHover.x}px`, top: `${calendarHover.y + 12}px`, transform: 'translateX(-50%)' }"
       >
         <div class="font-medium">
@@ -945,7 +939,7 @@ onBeforeUnmount(() => {
             </div>
             <button
               type="button"
-              class="shrink-0 cursor-pointer border border-red-500/50 rounded px-2 py-0.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+              class="shrink-0 cursor-pointer border border-red-500/50 px-2 py-0.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
               @click="stopArchiveDownload"
             >
               Stop
@@ -972,11 +966,11 @@ onBeforeUnmount(() => {
 
         <ol v-else class="relative ml-1 mt-3 border-l border-gray-200 pl-4 dark:border-gray-700">
           <li v-for="event in events" :key="event.id" class="relative pb-4 last:pb-0">
-            <span class="absolute top-0 h-2 w-2 rounded-full bg-teal-500 -left-[21px]" />
+            <span class="absolute top-0 h-2 w-2 bg-teal-500 -left-[21px]" />
             <div class="flex gap-3">
               <button
                 type="button"
-                class="relative h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 rounded bg-gray-500/10 dark:border-gray-700"
+                class="relative h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 bg-gray-500/10 dark:border-gray-700"
                 :title="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
                 :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
                 @click="openEvent(event)"
@@ -995,12 +989,12 @@ onBeforeUnmount(() => {
                 >
                   {{ event.status === 'recording' ? 'REC' : 'No preview' }}
                 </span>
-                <span class="pointer-events-none absolute right-1 top-1 h-5 w-5 inline-flex items-center justify-center rounded bg-black/60 text-white">
+                <span class="pointer-events-none absolute right-1 top-1 h-5 w-5 inline-flex items-center justify-center bg-black/60 text-white">
                   <span class="i-carbon-video block text-sm" />
                 </span>
                 <span
                   v-if="event.hasAudio"
-                  class="pointer-events-none absolute bottom-1 right-1 h-5 w-5 inline-flex items-center justify-center rounded bg-black/60 text-white"
+                  class="pointer-events-none absolute bottom-1 right-1 h-5 w-5 inline-flex items-center justify-center bg-black/60 text-white"
                 >
                   <span class="i-carbon-volume-up block text-sm" />
                 </span>
@@ -1017,7 +1011,7 @@ onBeforeUnmount(() => {
                   </div>
                   <button
                     type="button"
-                    class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
+                    class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
                     :disabled="event.status === 'recording' || deletingIds[event.clipId]"
                     :title="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
                     :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
@@ -1034,7 +1028,7 @@ onBeforeUnmount(() => {
         <div class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
           <button
             type="button"
-            class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 rounded px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+            class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
             @click="openPeriodDialog"
           >
             <span class="i-carbon-trash-can block text-sm" />
@@ -1053,12 +1047,12 @@ onBeforeUnmount(() => {
         aria-label="Clip playback"
         @click.self="closeEventModal"
       >
-        <div class="max-w-3xl w-full overflow-hidden border border-gray-300 rounded-lg bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
+        <div class="max-w-3xl w-full overflow-hidden border border-gray-300 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
             <span class="font-mono">{{ eventRangeText }}</span>
             <button
               type="button"
-              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
               title="Close"
               @click="closeEventModal"
@@ -1089,12 +1083,12 @@ onBeforeUnmount(() => {
         aria-label="Delete clips for period"
         @click.self="closePeriodDialog"
       >
-        <div class="max-w-md w-full overflow-hidden border border-gray-300 rounded-lg bg-white text-xs shadow-xl dark:border-gray-700 dark:bg-gray-900">
+        <div class="max-w-md w-full overflow-hidden border border-gray-300 bg-white text-xs shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
             <span class="text-sm font-medium">Delete clips for period</span>
             <button
               type="button"
-              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 disabled:cursor-default hover:bg-gray-500/10 dark:text-gray-400 disabled:opacity-40"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 disabled:cursor-default hover:bg-gray-500/10 dark:text-gray-400 disabled:opacity-40"
               aria-label="Close"
               title="Close"
               :disabled="periodBusy"
@@ -1114,7 +1108,7 @@ onBeforeUnmount(() => {
                 <input
                   v-model="periodFromKey"
                   type="date"
-                  class="mt-1 w-full cursor-pointer border border-gray-300 rounded bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
+                  class="mt-1 w-full cursor-pointer border border-gray-300 bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
                 >
               </label>
               <label class="min-w-0 flex-1">
@@ -1122,7 +1116,7 @@ onBeforeUnmount(() => {
                 <input
                   v-model="periodToKey"
                   type="date"
-                  class="mt-1 w-full cursor-pointer border border-gray-300 rounded bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
+                  class="mt-1 w-full cursor-pointer border border-gray-300 bg-transparent px-2 py-1 text-xs outline-none dark:border-gray-600 focus:border-teal-600"
                 >
               </label>
             </div>
@@ -1132,14 +1126,14 @@ onBeforeUnmount(() => {
             <div class="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                class="cursor-pointer border border-gray-300 rounded px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
+                class="cursor-pointer border border-gray-300 px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
                 @click="closePeriodDialog"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                class="cursor-pointer rounded bg-red-600 px-3 py-1 text-white font-medium hover:bg-red-700"
+                class="cursor-pointer bg-red-600 px-3 py-1 text-white font-medium hover:bg-red-700"
                 @click="goPeriodConfirm"
               >
                 Delete…
@@ -1163,7 +1157,7 @@ onBeforeUnmount(() => {
             <div class="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                class="cursor-pointer border border-gray-300 rounded px-3 py-1 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
+                class="cursor-pointer border border-gray-300 px-3 py-1 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
                 :disabled="periodBusy"
                 @click="closePeriodDialog"
               >
@@ -1171,7 +1165,7 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="cursor-pointer rounded bg-red-600 px-3 py-1 text-white font-medium disabled:cursor-default hover:bg-red-700 disabled:opacity-40"
+                class="cursor-pointer bg-red-600 px-3 py-1 text-white font-medium disabled:cursor-default hover:bg-red-700 disabled:opacity-40"
                 :disabled="periodBusy"
                 @click="confirmPeriodDelete"
               >
@@ -1189,7 +1183,6 @@ onBeforeUnmount(() => {
 .cal-cell {
   padding: 0;
   border: 0;
-  border-radius: 2px;
   background-color: rgba(148, 163, 184, 0.16);
   cursor: pointer;
 }

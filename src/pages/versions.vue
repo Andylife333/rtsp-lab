@@ -23,7 +23,7 @@ useHead({
 
 <template>
   <div class="mx-auto max-w-2xl p-6">
-    <section class="flex flex-wrap items-end justify-between gap-4 border border-gray-200 rounded p-5 dark:border-gray-700">
+    <section class="flex flex-wrap items-end justify-between gap-4 border border-gray-200 p-5 dark:border-gray-700">
       <div>
         <div class="text-xs text-gray-500 tracking-wide uppercase dark:text-gray-400">
           Current version
@@ -52,13 +52,13 @@ useHead({
       <article
         v-for="release in visibleReleases"
         :key="release.version"
-        class="border border-gray-200 rounded p-5 dark:border-gray-700"
+        class="border border-gray-200 p-5 dark:border-gray-700"
       >
         <h2 class="flex flex-wrap items-center gap-2 text-lg font-semibold">
           <span>v{{ release.version }}</span>
           <span
             v-if="release.version === APP_VERSION"
-            class="rounded-full bg-teal-600/15 px-2 py-0.5 text-xs text-teal-700 font-medium dark:text-teal-300"
+            class="bg-teal-600/15 px-2 py-0.5 text-xs text-teal-700 font-medium dark:text-teal-300"
           >
             current
           </span>

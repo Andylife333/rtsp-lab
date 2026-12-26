@@ -540,7 +540,7 @@ const infoRows = computed(() => {
 
 <template>
   <div class="mx-auto max-w-2xl p-6">
-    <section class="border border-gray-200 rounded p-4 text-sm dark:border-gray-700">
+    <section class="border border-gray-200 p-4 text-sm dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="flex flex-wrap items-baseline gap-x-2 font-medium">
           <span>
@@ -553,7 +553,7 @@ const infoRows = computed(() => {
         </h2>
         <button
           type="button"
-          class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center rounded text-teal-600 hover:bg-teal-600/15 dark:text-teal-400"
+          class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center text-teal-600 hover:bg-teal-600/15 dark:text-teal-400"
           :aria-expanded="formOpen"
           aria-label="Add stream"
           title="Add stream"
@@ -567,20 +567,20 @@ const infoRows = computed(() => {
         <li v-for="(item, index) in streams" :key="index">
           <div
             v-if="confirmDelete === index"
-            class="flex flex-wrap items-center justify-between gap-2 rounded bg-red-500/10 px-2 py-1.5"
+            class="flex flex-wrap items-center justify-between gap-2 bg-red-500/10 px-2 py-1.5"
           >
             <span class="text-red-600 dark:text-red-400">Are you sure?</span>
             <span class="flex items-center gap-1">
               <button
                 type="button"
-                class="cursor-pointer border border-red-500/50 rounded px-3 py-1 text-red-600 hover:bg-red-500/15 dark:text-red-400"
+                class="cursor-pointer border border-red-500/50 px-3 py-1 text-red-600 hover:bg-red-500/15 dark:text-red-400"
                 @click="confirmRemove(index)"
               >
                 Yes
               </button>
               <button
                 type="button"
-                class="cursor-pointer border border-gray-300 rounded px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
+                class="cursor-pointer border border-gray-300 px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
                 @click="cancelRemove()"
               >
                 No
@@ -591,7 +591,7 @@ const infoRows = computed(() => {
             <!-- Clicking a row opens the stream editor and starts Play right away -->
             <button
               type="button"
-              class="min-w-0 flex flex-1 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left"
+              class="min-w-0 flex flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left"
               :class="index === editingIndex ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
               :aria-pressed="index === editingIndex"
               :title="index === editingIndex ? 'Close stream editor' : 'Open stream and start Play'"
@@ -602,7 +602,7 @@ const infoRows = computed(() => {
                 <span v-if="item.title" class="block truncate text-xs font-medium" :title="item.title">{{ item.title }}</span>
                 <span class="block truncate text-xs text-gray-500 font-mono dark:text-gray-400" :title="item.source || undefined">{{ item.source || '— no source —' }}</span>
               </span>
-              <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
+              <span class="shrink-0 bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
                 role="img"
@@ -612,7 +612,7 @@ const infoRows = computed(() => {
             </button>
             <button
               type="button"
-              class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center rounded text-red-500 hover:bg-red-500/15"
+              class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center text-red-500 hover:bg-red-500/15"
               :aria-label="`Remove stream ${index + 1}`"
               title="Remove stream"
               @click="askRemove(index)"
@@ -637,7 +637,7 @@ const infoRows = computed(() => {
           :maxlength="MAX_STREAM_TITLE_LENGTH"
           placeholder="Stream title (optional)"
           spellcheck="false"
-          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          class="min-w-0 flex-1 border border-gray-300 bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           @keydown.enter.prevent="addNewStream"
         >
       </div>
@@ -650,7 +650,7 @@ const infoRows = computed(() => {
           type="text"
           placeholder="rtsp://nnnnn:xxxxx@192.168.0.138:554/..."
           spellcheck="false"
-          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          class="min-w-0 flex-1 border border-gray-300 bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           @keydown.enter.prevent="addNewStream"
         >
       </div>
@@ -659,7 +659,7 @@ const infoRows = computed(() => {
         <select
           id="new-quality"
           v-model="newQuality"
-          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600"
+          class="min-w-0 flex-1 border border-gray-300 bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600"
         >
           <option v-for="option in QUALITY_OPTIONS" :key="option.value" :value="option.value">
             {{ option.label }}
@@ -667,7 +667,7 @@ const infoRows = computed(() => {
         </select>
         <button
           type="button"
-          class="shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-4 py-2 text-white active:bg-teal-900 hover:bg-teal-800"
+          class="shrink-0 cursor-pointer border border-transparent bg-teal-700 px-4 py-2 text-white active:bg-teal-900 hover:bg-teal-800"
           @click="addNewStream"
         >
           Add
@@ -682,11 +682,11 @@ const infoRows = computed(() => {
     <div v-if="editingStream" class="mt-4">
       <div
         v-if="loading"
-        class="w-full flex items-center justify-center border border-gray-200 rounded bg-black/80 py-24 text-sm text-gray-200 dark:border-gray-700"
+        class="w-full flex items-center justify-center border border-gray-200 bg-black/80 py-24 text-sm text-gray-200 dark:border-gray-700"
       >
         Connecting to stream…
       </div>
-      <div v-else-if="stream" class="relative w-full overflow-hidden border border-gray-200 rounded bg-black dark:border-gray-700">
+      <div v-else-if="stream" class="relative w-full overflow-hidden border border-gray-200 bg-black dark:border-gray-700">
         <video
           :ref="setVideoEl"
           class="block h-auto max-w-full w-full"
@@ -699,7 +699,7 @@ const infoRows = computed(() => {
           v-if="switching"
           class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40"
         >
-          <span class="flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs text-white">
+          <span class="flex items-center gap-2 bg-black/65 px-3 py-1 text-xs text-white">
             <span class="i-carbon-renew block animate-spin text-sm" aria-hidden="true" />
             Switching…
           </span>
@@ -725,14 +725,14 @@ const infoRows = computed(() => {
             <span
               v-for="handle in CROP_HANDLES"
               :key="handle.name"
-              class="absolute h-3.5 w-3.5 border-2 border-white rounded-full bg-blue-500 shadow -translate-x-1/2 -translate-y-1/2"
+              class="absolute h-3.5 w-3.5 border-2 border-white bg-blue-500 shadow -translate-x-1/2 -translate-y-1/2"
               :style="{ left: handle.left, top: handle.top, cursor: handle.cursor }"
               @pointerdown.stop.prevent="startCropDrag(handle.name, $event)"
             />
           </div>
           <button
             type="button"
-            class="absolute right-2 top-2 h-7 w-7 flex cursor-pointer items-center justify-center rounded-full bg-black/70 text-white hover:bg-black/90"
+            class="absolute right-2 top-2 h-7 w-7 flex cursor-pointer items-center justify-center bg-black/70 text-white hover:bg-black/90"
             title="Remove crop"
             aria-label="Remove crop"
             @pointerdown.stop
@@ -744,7 +744,7 @@ const infoRows = computed(() => {
       </div>
       <div
         v-else
-        class="w-full flex items-center justify-center border border-gray-200 rounded bg-black/60 py-24 text-sm text-gray-300 dark:border-gray-700"
+        class="w-full flex items-center justify-center border border-gray-200 bg-black/60 py-24 text-sm text-gray-300 dark:border-gray-700"
       >
         Stream is not showing — press Play
       </div>
@@ -760,7 +760,7 @@ const infoRows = computed(() => {
       <button
         v-if="stream"
         type="button"
-        class="min-w-28 shrink-0 cursor-pointer border border-red-500/50 rounded px-5 py-2 text-red-600 active:bg-red-500/15 hover:bg-red-500/10 dark:text-red-400"
+        class="min-w-28 shrink-0 cursor-pointer border border-red-500/50 px-5 py-2 text-red-600 active:bg-red-500/15 hover:bg-red-500/10 dark:text-red-400"
         aria-label="Stop"
         title="Stop"
         @click="stop"
@@ -771,7 +771,7 @@ const infoRows = computed(() => {
         v-else
         type="button"
         :disabled="loading"
-        class="min-w-28 shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-5 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-60"
+        class="min-w-28 shrink-0 cursor-pointer border border-transparent bg-teal-700 px-5 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-60"
         aria-label="Play"
         title="Play"
         @click="play"
@@ -783,7 +783,7 @@ const infoRows = computed(() => {
       <div ref="qualityMenuEl" class="relative">
         <button
           type="button"
-          class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 rounded px-4 py-2 dark:border-gray-600 hover:bg-gray-500/10"
+          class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 px-4 py-2 dark:border-gray-600 hover:bg-gray-500/10"
           :aria-expanded="qualityMenuOpen"
           aria-haspopup="listbox"
           :aria-label="`Quality: ${draftQuality || '—'}`"
@@ -797,7 +797,7 @@ const infoRows = computed(() => {
           v-if="qualityMenuOpen"
           role="listbox"
           aria-label="Stream quality"
-          class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 rounded bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
+          class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
         >
           <button
             v-for="option in QUALITY_OPTIONS"
@@ -818,7 +818,7 @@ const infoRows = computed(() => {
       <div ref="audioMenuEl" class="relative">
         <button
           type="button"
-          class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 rounded px-4 py-2 dark:border-gray-600 hover:bg-gray-500/10"
+          class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 px-4 py-2 dark:border-gray-600 hover:bg-gray-500/10"
           :aria-expanded="audioMenuOpen"
           aria-haspopup="listbox"
           :aria-label="`Audio: ${draftAudio}`"
@@ -832,7 +832,7 @@ const infoRows = computed(() => {
           v-if="audioMenuOpen"
           role="listbox"
           aria-label="Stream audio"
-          class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 rounded bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
+          class="absolute left-0 top-full z-10 mt-1 min-w-full overflow-hidden border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
         >
           <button
             v-for="option in AUDIO_OPTIONS"
@@ -852,7 +852,7 @@ const infoRows = computed(() => {
       <!-- Crop: crop the stream area for the slider (available during playback) -->
       <button
         type="button"
-        class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 rounded px-4 py-2 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
+        class="min-w-28 flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-gray-300 px-4 py-2 disabled:cursor-default dark:border-gray-600 hover:bg-gray-500/10 disabled:opacity-40"
         :class="cropEditorOpen ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300' : ''"
         :disabled="!stream"
         :aria-pressed="cropEditorOpen"
@@ -876,7 +876,7 @@ const infoRows = computed(() => {
           :maxlength="MAX_STREAM_TITLE_LENGTH"
           placeholder="Stream title (optional)"
           spellcheck="false"
-          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          class="min-w-0 flex-1 border border-gray-300 bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           @keydown.enter.prevent="saveEdits"
         >
       </div>
@@ -888,12 +888,12 @@ const infoRows = computed(() => {
           type="text"
           placeholder="rtsp://nnnnn:xxxxx@192.168.0.138:554/..."
           spellcheck="false"
-          class="min-w-0 flex-1 border border-gray-300 rounded bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
+          class="min-w-0 flex-1 border border-gray-300 bg-transparent px-3 py-2 outline-none dark:border-gray-700 focus:border-teal-600 placeholder-gray-400"
           @keydown.enter.prevent="saveEdits"
         >
         <button
           type="button"
-          class="shrink-0 cursor-pointer border border-transparent rounded bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
+          class="shrink-0 cursor-pointer border border-transparent bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
           :disabled="!hasDraftChanges"
           title="Apply changes"
           @click="saveEdits"
@@ -905,7 +905,7 @@ const infoRows = computed(() => {
 
     <section
       v-if="stream"
-      class="mt-4 border border-gray-200 rounded p-4 text-sm transition-opacity dark:border-gray-700"
+      class="mt-4 border border-gray-200 p-4 text-sm transition-opacity dark:border-gray-700"
       :class="switching ? 'opacity-60' : ''"
     >
       <h2 class="font-medium">

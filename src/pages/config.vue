@@ -191,13 +191,13 @@ onBeforeUnmount(() => {
       rows="16"
       spellcheck="false"
       aria-label="Storage JSON"
-      class="mt-4 w-full cursor-default resize-y border border-gray-300 rounded bg-transparent p-3 text-xs font-mono outline-none dark:border-gray-700 focus:border-teal-600"
+      class="mt-4 w-full cursor-default resize-y border border-gray-300 bg-transparent p-3 text-xs font-mono outline-none dark:border-gray-700 focus:border-teal-600"
     />
 
     <div class="mt-3 flex flex-wrap items-center gap-2">
       <button
         type="button"
-        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 rounded text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
+        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
         title="Copy to clipboard"
         aria-label="Copy to clipboard"
         @click="copyConfig"
@@ -206,7 +206,7 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 rounded text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
+        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
         title="Show QR code"
         aria-label="Show QR code"
         @click="showQrCode"
@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 rounded text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
+        class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
         title="Import from clipboard"
         aria-label="Import from clipboard"
         @click="importConfig"
@@ -239,12 +239,12 @@ onBeforeUnmount(() => {
         aria-label="Config QR code"
         @click.self="closeQrDialog"
       >
-        <div class="max-w-md w-full overflow-hidden border border-gray-300 rounded-lg bg-white text-gray-900 shadow-xl">
+        <div class="max-w-md w-full overflow-hidden border border-gray-300 bg-white text-gray-900 shadow-xl">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2">
             <span class="text-sm font-medium">Config QR code</span>
             <button
               type="button"
-              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 hover:bg-gray-500/10"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10"
               aria-label="Close"
               title="Close"
               @click="closeQrDialog"
@@ -276,12 +276,12 @@ onBeforeUnmount(() => {
         aria-label="Import from clipboard"
         @click.self="closeImportDialog"
       >
-        <div class="max-w-lg w-full overflow-hidden border border-gray-300 rounded-lg bg-white text-xs shadow-xl dark:border-gray-700 dark:bg-gray-900">
+        <div class="max-w-lg w-full overflow-hidden border border-gray-300 bg-white text-xs shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
             <span class="text-sm font-medium">Import from clipboard</span>
             <button
               type="button"
-              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
+              class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
               title="Close"
               @click="closeImportDialog"
@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
               spellcheck="false"
               placeholder="Config JSON"
               aria-label="Config JSON to import"
-              class="mt-3 w-full resize-y border border-gray-300 rounded bg-transparent p-3 text-xs font-mono outline-none dark:border-gray-700 focus:border-teal-600"
+              class="mt-3 w-full resize-y border border-gray-300 bg-transparent p-3 text-xs font-mono outline-none dark:border-gray-700 focus:border-teal-600"
             />
             <p v-if="importError" class="mt-2 text-red-600 dark:text-red-400">
               {{ importError }}
@@ -308,14 +308,14 @@ onBeforeUnmount(() => {
             <div class="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                class="cursor-pointer border border-gray-300 rounded px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
+                class="cursor-pointer border border-gray-300 px-3 py-1 dark:border-gray-600 hover:bg-gray-500/10"
                 @click="closeImportDialog"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                class="cursor-pointer rounded bg-teal-600 px-3 py-1 text-white font-medium hover:bg-teal-700"
+                class="cursor-pointer bg-teal-600 px-3 py-1 text-white font-medium hover:bg-teal-700"
                 @click="confirmImportDialog"
               >
                 Import

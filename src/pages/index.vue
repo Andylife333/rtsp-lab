@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
       <div class="mb-3 flex items-center justify-center gap-3 text-sm">
         <button
           type="button"
-          class="h-7 w-7 flex cursor-pointer items-center justify-center rounded text-teal-600 disabled:cursor-default hover:bg-teal-600/15 dark:text-teal-400 disabled:opacity-40"
+          class="h-7 w-7 flex cursor-pointer items-center justify-center text-teal-600 disabled:cursor-default hover:bg-teal-600/15 dark:text-teal-400 disabled:opacity-40"
           aria-label="Previous stream"
           :disabled="streams.length < 2"
           @click="prev"
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
             :key="count"
             type="button"
             role="tab"
-            class="h-2.5 w-2.5 cursor-pointer rounded-full transition"
+            class="h-2.5 w-2.5 cursor-pointer transition"
             :class="count - 1 === current ? 'bg-teal-600' : 'bg-gray-400/50 hover:bg-gray-400'"
             :aria-selected="count - 1 === current"
             :aria-label="`Stream ${count}`"
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
 
         <button
           type="button"
-          class="h-7 w-7 flex cursor-pointer items-center justify-center rounded text-teal-600 disabled:cursor-default hover:bg-teal-600/15 dark:text-teal-400 disabled:opacity-40"
+          class="h-7 w-7 flex cursor-pointer items-center justify-center text-teal-600 disabled:cursor-default hover:bg-teal-600/15 dark:text-teal-400 disabled:opacity-40"
           aria-label="Next stream"
           :disabled="streams.length < 2"
           @click="next"
@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div class="overflow-hidden border border-gray-200 rounded dark:border-gray-700">
+      <div class="overflow-hidden border border-gray-200 dark:border-gray-700">
         <div
           class="flex items-start transition-transform duration-300 ease-out"
           :style="{ transform: `translateX(-${current * 100}%)` }"
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
                 <span v-if="item.title" class="block truncate text-sm font-medium" :title="item.title">{{ item.title }}</span>
                 <span class="block truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
               </span>
-              <span class="shrink-0 rounded-full bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
+              <span class="shrink-0 bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
                 role="img"
@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="index === current && (stream || loading)"
                 type="button"
-                class="shrink-0 cursor-pointer rounded bg-red-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-red-700"
+                class="shrink-0 cursor-pointer bg-red-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-red-700"
                 aria-label="Stop"
                 title="Stop"
                 @click="stopPlayback"
@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
               <button
                 v-else-if="index === current"
                 type="button"
-                class="shrink-0 cursor-pointer rounded bg-teal-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-teal-700"
+                class="shrink-0 cursor-pointer bg-teal-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-teal-700"
                 aria-label="Play"
                 title="Play"
                 @click="playCurrent"

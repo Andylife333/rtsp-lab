@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.4'
+export const APP_VERSION = '1.23.5'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.5',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Removed all rounded / rounded-* utility classes and CSS border-radius rules across the UI (and the btn UnoCSS shortcut): all buttons, inputs, panels, modals, badges, indicators and previews now have sharp, square corners.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.4',
     date: '2026-12-26',

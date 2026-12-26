@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
       </h1>
       <button
         type="button"
-        class="cursor-pointer border border-gray-300 rounded px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
+        class="cursor-pointer border border-gray-300 px-3 py-1 text-xs dark:border-gray-600 hover:bg-gray-500/10"
         :disabled="loading"
         @click="loadStats"
       >
@@ -115,12 +115,12 @@ onBeforeUnmount(() => {
       Local storage on the server: host filesystem disk space, SQLite database data and recorded clips.
     </p>
 
-    <p v-if="error" class="mt-4 rounded bg-red-500/10 px-3 py-2 text-red-600 dark:text-red-400">
+    <p v-if="error" class="mt-4 bg-red-500/10 px-3 py-2 text-red-600 dark:text-red-400">
       Failed to load stats: {{ error }}
     </p>
 
     <template v-if="stats">
-      <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+      <section class="mt-4 border border-gray-200 p-4 dark:border-gray-700">
         <h2 class="font-medium">
           Disk (host filesystem)
         </h2>
@@ -154,15 +154,15 @@ onBeforeUnmount(() => {
             </dd>
           </div>
         </dl>
-        <div v-if="stats.disk" class="mt-3 h-2 overflow-hidden rounded-full bg-gray-500/15">
-          <div class="h-full rounded-full bg-teal-500" :style="{ width: `${diskUsedPercent}%` }" />
+        <div v-if="stats.disk" class="mt-3 h-2 overflow-hidden bg-gray-500/15">
+          <div class="h-full bg-teal-500" :style="{ width: `${diskUsedPercent}%` }" />
         </div>
         <p v-if="stats.disk" class="mt-1 text-right text-xs text-gray-500 dark:text-gray-400">
           {{ diskUsedPercent.toFixed(1) }}% used
         </p>
       </section>
 
-      <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+      <section class="mt-4 border border-gray-200 p-4 dark:border-gray-700">
         <h2 class="font-medium">
           Database data
         </h2>
@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
         </dl>
       </section>
 
-      <section class="mt-4 border border-gray-200 rounded p-4 dark:border-gray-700">
+      <section class="mt-4 border border-gray-200 p-4 dark:border-gray-700">
         <h2 class="font-medium">
           Clips
         </h2>
@@ -251,8 +251,8 @@ onBeforeUnmount(() => {
             </dd>
           </div>
         </dl>
-        <div class="mt-3 h-2 overflow-hidden rounded-full bg-gray-500/15">
-          <div class="h-full rounded-full bg-amber-500" :style="{ width: `${clipUsedPercent}%` }" />
+        <div class="mt-3 h-2 overflow-hidden bg-gray-500/15">
+          <div class="h-full bg-amber-500" :style="{ width: `${clipUsedPercent}%` }" />
         </div>
         <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
           <span>

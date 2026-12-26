@@ -21,14 +21,14 @@ const links = [
         <span class="mr-1 flex items-baseline">
           <RouterLink
             :to="{ name: 'Main' }"
-            class="rounded px-2 py-1.5 text-sm text-gray-800 font-semibold hover:bg-gray-500/10 dark:text-gray-100"
+            class="px-2 py-1.5 text-sm text-gray-800 font-semibold hover:bg-gray-500/10 dark:text-gray-100"
             exact-active-class="bg-teal-600/15 text-teal-700 dark:text-teal-300"
           >
             Rtsp-lab
           </RouterLink>
           <RouterLink
             :to="{ name: 'Versions' }"
-            class="rounded px-1 py-1.5 text-xs text-teal-600 font-medium dark:text-teal-400 hover:underline"
+            class="px-1 py-1.5 text-xs text-teal-600 font-medium dark:text-teal-400 hover:underline"
             :title="`Version ${APP_VERSION} — all versions`"
             :aria-label="`Version ${APP_VERSION} — all versions`"
           >
@@ -40,7 +40,7 @@ const links = [
           v-for="link in links"
           :key="link.name"
           :to="{ name: link.name }"
-          class="rounded px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
+          class="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
           exact-active-class="bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300"
         >
           {{ link.label }}

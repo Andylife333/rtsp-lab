@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.5] - 2026-12-26
+
+### Changed
+
+- Removed all `rounded` / `rounded-*` utility classes and CSS `border-radius` rules across the UI (and the `btn` UnoCSS shortcut): all buttons, inputs, panels, modals, badges, indicators and previews now have sharp, square corners.
+
 ## [1.23.4] - 2026-12-26
 
 ### Changed
@@ -496,6 +502,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.5
 [1.23.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.4
 [1.23.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.3
 [1.23.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.2
