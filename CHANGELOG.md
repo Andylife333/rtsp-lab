@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.7] - 2026-12-26
+
+### Changed
+
+- Calendar weekday labels now show all seven days (`Mon Tue Wed Thu Fri Sat Sun`) instead of only Monday/Wednesday/Friday.
+- Month titles (`Jan` … `Dec`) are right-aligned to the right edge of their month's last week column.
+
 ## [1.23.6] - 2026-12-26
 
 ### Fixed
@@ -508,6 +515,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.7]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.7
 [1.23.6]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.6
 [1.23.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.5
 [1.23.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.4

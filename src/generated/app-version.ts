@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.6'
+export const APP_VERSION = '1.23.7'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.7',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Calendar weekday labels now show all seven days (Mon Tue Wed Thu Fri Sat Sun) instead of only Monday/Wednesday/Friday.',
+          'Month titles (Jan … Dec) are right-aligned to the right edge of their month\'s last week column.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.6',
     date: '2026-12-26',

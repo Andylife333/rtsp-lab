@@ -54,7 +54,7 @@ const CAL_CELL = 8
 const CAL_GAP = 2
 const CAL_WEEKDAY_WIDTH = 20
 const MIN_CAL_CELL = 4
-const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', '']
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CALENDAR_POLL_MS = 30_000
 const EVENTS_POLL_MS = 5_000
@@ -234,14 +234,19 @@ const calendarCellSize = computed(() => {
 
 const calendarMonthLabels = computed(() => {
   const weeks = calendarWeeks.value
-  const labels: Array<{ label: string, left: number, monthIndex: number }> = []
+  const cell = calendarCellSize.value
+  const labels: Array<{ label: string, right: number, monthIndex: number }> = []
   for (let month = 0; month < 12; month++) {
-    const column = weeks.findIndex(week => week.some(cell => cell && cell.monthIndex === month))
-    if (column < 0)
+    let lastColumn = -1
+    weeks.forEach((week, column) => {
+      if (week.some(day => day && day.monthIndex === month))
+        lastColumn = column
+    })
+    if (lastColumn < 0)
       continue
     labels.push({
       label: MONTH_LABELS[month],
-      left: CAL_WEEKDAY_WIDTH + column * (calendarCellSize.value + CAL_GAP),
+      right: CAL_WEEKDAY_WIDTH + (lastColumn + 1) * (cell + CAL_GAP) - CAL_GAP,
       monthIndex: month,
     })
   }
@@ -867,7 +872,7 @@ onBeforeUnmount(() => {
             :key="month.monthIndex"
             class="absolute top-0 text-[9px] text-gray-500 leading-none dark:text-gray-400"
             :class="month.monthIndex % 2 === 0 ? 'opacity-80' : 'opacity-50'"
-            :style="{ left: `${month.left}px` }"
+            :style="{ left: `${month.right}px`, transform: 'translateX(-100%)' }"
           >{{ month.label }}</span>
 
           <div class="calendar-grid" :style="calendarGridStyle">
