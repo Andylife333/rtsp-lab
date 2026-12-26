@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.3] - 2026-12-26
+
+### Changed
+
+- Docker restart policy is now configurable via `RESTART_POLICY`: the Compose default is `no`, `.env.development` sets `RESTART_POLICY=no` (containers do not auto-start with Docker Desktop/Windows), and `.env.production` sets `RESTART_POLICY=unless-stopped` (production still restarts automatically on server reboot).
+
 ## [1.23.2] - 2026-12-25
 
 ### Changed
@@ -483,6 +489,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.3
 [1.23.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.2
 [1.23.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.1
 [1.23.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.0

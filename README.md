@@ -217,8 +217,8 @@ The image is self-contained: it includes Node 24, the built frontend (`dist/`), 
 
 Ports live in two env files at the project root:
 
-- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (Vite dev server), `SQLITE_WEB_PORT=8090` (SQLite viewer) and `TZ=Europe/Moscow` (container timezone);
-- `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0`, `SQLITE_WEB_PORT=8091` and `TZ=Europe/Moscow` (prepared for server 2, `192.168.0.140`);
+- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (Vite dev server), `SQLITE_WEB_PORT=8090` (SQLite viewer), `TZ=Europe/Moscow` (container timezone) and `RESTART_POLICY=no` (containers do not auto-start with Docker Desktop/Windows);
+- `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0`, `SQLITE_WEB_PORT=8091`, `TZ=Europe/Moscow` and `RESTART_POLICY=unless-stopped` (prepared for server 2, `192.168.0.140`);
 - `.env` — shared Python/archive settings: `FPS = "12"` and `OUTPUT_DIR = /home/andrew/projects/rtsp-lab/recordings`.
 
 ```bash

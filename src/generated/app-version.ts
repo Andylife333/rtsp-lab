@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.2'
+export const APP_VERSION = '1.23.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.3',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Docker restart policy is now configurable via RESTART_POLICY: the Compose default is no, .env.development sets RESTART_POLICY=no (containers do not auto-start with Docker Desktop/Windows), and .env.production sets RESTART_POLICY=unless-stopped (production still restarts automatically on server reboot).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.2',
     date: '2026-12-25',

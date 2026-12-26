@@ -5,7 +5,8 @@ services:
     build: .
     image: rtsp-lab:latest
     container_name: rtsp-lab
-    restart: unless-stopped
+    # Default is manual start (no auto-start on Windows/Docker Desktop); production sets RESTART_POLICY=unless-stopped
+    restart: ${RESTART_POLICY:-no}
     # Defaults are the production ports (3010 / 8091); dev passes --env-file .env.development (3000 / 8090)
     ports:
       - '${APP_PORT:-3010}:3000'
@@ -35,7 +36,7 @@ services:
   sqlite-web:
     image: ghcr.io/coleifer/sqlite-web:latest
     container_name: rtsp-lab-sqlite-web
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-no}
     environment:
       TZ: ${TZ:-Europe/Moscow}
     ports:
