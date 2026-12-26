@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.10] - 2026-12-26
+
+### Changed
+
+- Calendar request prompt button is now labelled `request to device on <D Mmm YYYY>` (for example `request to device on 12 Dec 2026`).
+- Progress/request field has a fixed `h-10` content height for both the progress bar and the request button and is separated from the calendar and Events with top and bottom border lines.
+- After the progress job finishes (done, stopped or error), the `request to device on …` button is restored instead of disappearing.
+
 ## [1.23.9] - 2026-12-26
 
 ### Changed
@@ -530,6 +538,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.10]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.10
 [1.23.9]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.9
 [1.23.8]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.8
 [1.23.7]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.7

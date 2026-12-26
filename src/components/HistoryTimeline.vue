@@ -145,6 +145,11 @@ function formatDateWithWeekday(key: string) {
   })
 }
 
+function formatPromptDate(key: string) {
+  const d = new Date(dateKeyToMs(key))
+  return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`
+}
+
 function formatTime(ts: number, seconds = true) {
   const d = new Date(ts)
   return seconds
@@ -190,7 +195,7 @@ const filterLabel = computed(() => {
 })
 const archivePromptLabel = computed(() => {
   const prompt = archivePrompt.value
-  return prompt ? `Request to the device — #${prompt.cameraNumber} — ${prompt.label}` : ''
+  return prompt ? `request to device on ${formatPromptDate(prompt.date)}` : ''
 })
 const selectedDayStart = computed(() => dateKeyToMs(selectedDateKey.value))
 const selectedDayEnd = computed(() => nextDateKeyMs(selectedDateKey.value))
@@ -267,14 +272,32 @@ const calendarMonthLabels = computed(() => {
   return labels
 })
 
-const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + CAL_WEEKDAY_GAP + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
+const calendarCellsWidth = computed(() =>
+  calendarWeeks.value.length * calendarCellSize.value
+  + (calendarWeeks.value.length - 1) * CAL_GAP,
+)
+
+const calendarGridWidth = computed(() =>
+  CAL_WEEKDAY_WIDTH + CAL_WEEKDAY_GAP + calendarCellsWidth.value,
+)
+
+// const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + CAL_WEEKDAY_GAP + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
+
+// const calendarGridStyle = computed(() => ({
+//   gridTemplateColumns: `repeat(${calendarWeeks.value.length}, ${calendarCellSize.value}px)`,
+//   gridTemplateRows: `repeat(7, ${calendarCellSize.value}px)`,
+//   columnGap: `${CAL_GAP}px`,
+//   rowGap: `${CAL_GAP}px`,
+//   width: `${calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP}px`,
+// }))
 
 const calendarGridStyle = computed(() => ({
+  display: 'grid',
   gridTemplateColumns: `repeat(${calendarWeeks.value.length}, ${calendarCellSize.value}px)`,
   gridTemplateRows: `repeat(7, ${calendarCellSize.value}px)`,
-  columnGap: `${CAL_GAP}px`,
-  rowGap: `${CAL_GAP}px`,
-  width: `${calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP}px`,
+  gap: `${CAL_GAP}px`,
+  width: 'max-content',
+  flexShrink: 0,
 }))
 
 function updateCalendarWidth() {
@@ -382,6 +405,17 @@ function onCalendarCellEnter(cell: CalendarCell, event: MouseEvent | FocusEvent)
 
 function onCalendarCellLeave() {
   calendarHover.value = null
+}
+
+function restoreArchivePromptForCurrent() {
+  if (!filterSource.value || !filterStreamOption.value)
+    return
+  archivePrompt.value = {
+    source: filterSource.value,
+    date: selectedDateKey.value,
+    cameraNumber: Number(filterStreamOption.value.value) + 1,
+    label: filterStreamOption.value.label,
+  }
 }
 
 function selectDay(cell: CalendarCell) {
@@ -531,6 +565,10 @@ async function fetchArchiveStatus() {
     const wasRunning = archiveJob.value?.status === 'running'
     const job = data?.job || null
     if (!job) {
+      if (wasRunning) {
+        await Promise.all([fetchCalendar(), fetchEvents()])
+        restoreArchivePromptForCurrent()
+      }
       archiveJob.value = null
       archiveJobError.value = ''
       return
@@ -540,8 +578,10 @@ async function fetchArchiveStatus() {
       archiveJobError.value = ''
       return
     }
-    if (wasRunning)
+    if (wasRunning) {
       await Promise.all([fetchCalendar(), fetchEvents()])
+      restoreArchivePromptForCurrent()
+    }
     archiveJob.value = null
     archiveJobError.value = job.status === 'error' ? (job.error || 'Archive download failed') : ''
   }
@@ -572,6 +612,7 @@ async function stopArchiveDownload() {
     else {
       archiveJob.value = null
       await Promise.all([fetchCalendar(), fetchEvents()])
+      restoreArchivePromptForCurrent()
     }
   }
   catch (e) {
@@ -606,14 +647,17 @@ async function triggerArchiveDownload() {
     else if (job && job.status === 'error') {
       archiveJob.value = null
       archiveJobError.value = job.error || 'Archive download failed'
+      restoreArchivePromptForCurrent()
     }
     else {
       archiveJob.value = null
+      restoreArchivePromptForCurrent()
     }
   }
   catch (e) {
     archiveJob.value = null
     archiveJobError.value = e instanceof Error ? e.message : 'Failed to start archive download'
+    restoreArchivePromptForCurrent()
   }
 }
 
@@ -959,39 +1003,43 @@ onBeforeUnmount(() => {
         <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
       </div>
 
-      <div v-if="filterSource && (archivePrompt || archiveJob || archiveJobError)" class="mt-4">
-        <div v-if="archiveJob">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
-            <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob.percent }}%</span>
-          </div>
-          <div class="mt-1.5 flex items-center gap-1">
-            <div class="h-2 flex-1 overflow-hidden bg-gray-500/15">
-              <div
-                class="h-full bg-teal-600 transition-all duration-300"
-                :class="{ 'animate-pulse': archiveJob.status === 'running' }"
-                :style="{ width: `${archiveJob.percent}%` }"
-              />
+      <div
+        v-if="filterSource && (archivePrompt || archiveJob || archiveJobError)"
+        class="mt-3 border-y border-gray-200 py-2 dark:border-gray-700"
+      >
+        <div class="h-10 flex items-center justify-center">
+          <div v-if="archiveJob" class="w-full">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] leading-none">
+              <span class="truncate font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
+              <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob.percent }}%</span>
             </div>
-            <button
-              type="button"
-              class="shrink-0 cursor-pointer border border-red-500/50 px-2 py-0.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
-              @click="stopArchiveDownload"
-            >
-              Stop
-            </button>
+            <div class="mt-1 flex items-center gap-1">
+              <div class="h-2 flex-1 overflow-hidden bg-gray-500/15">
+                <div
+                  class="h-full bg-teal-600 transition-all duration-300"
+                  :class="{ 'animate-pulse': archiveJob.status === 'running' }"
+                  :style="{ width: `${archiveJob.percent}%` }"
+                />
+              </div>
+              <button
+                type="button"
+                class="h-5 shrink-0 cursor-pointer border border-red-500/50 px-2 leading-none text-[11px] text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                @click="stopArchiveDownload"
+              >
+                Stop
+              </button>
+            </div>
           </div>
-        </div>
-        <div v-else-if="archivePrompt" class="flex justify-center">
           <button
+            v-else-if="archivePrompt"
             type="button"
-            class="cursor-pointer border border-teal-600/50 px-4 py-1.5 text-xs text-teal-700 font-medium hover:bg-teal-600/10 dark:text-teal-300"
+            class="h-10 w-full cursor-pointer border border-teal-600/50 px-4 text-xs text-teal-700 font-medium hover:bg-teal-600/10 dark:text-teal-300"
             @click="triggerArchiveDownload"
           >
             {{ archivePromptLabel }}
           </button>
         </div>
-        <p v-if="archiveJobError" class="mt-1.5 text-red-600 dark:text-red-400">
+        <p v-if="archiveJobError" class="mt-1 text-red-600 dark:text-red-400">
           {{ archiveJobError }}
         </p>
       </div>
@@ -1230,6 +1278,26 @@ onBeforeUnmount(() => {
   display: grid;
   align-items: stretch;
   justify-items: stretch;
+  grid-auto-flow: row;
+}
+
+.cal-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 1px;
+}
+
+/* .calendar-grid {
+  display: grid;
+  align-items: stretch;
+  justify-items: stretch;
 }
 
 .cal-cell {
@@ -1237,7 +1305,7 @@ onBeforeUnmount(() => {
   border: 0;
   background-color: rgba(148, 163, 184, 0.16);
   cursor: pointer;
-}
+} */
 
 .cal-cell-alt {
   background-color: rgba(148, 163, 184, 0.32);

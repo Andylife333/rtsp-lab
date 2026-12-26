@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.9'
+export const APP_VERSION = '1.23.10'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.10',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Calendar request prompt button is now labelled request to device on <D Mmm YYYY> (for example request to device on 12 Dec 2026).',
+          'Progress/request field has a fixed h-10 content height for both the progress bar and the request button and is separated from the calendar and Events with top and bottom border lines.',
+          'After the progress job finishes (done, stopped or error), the request to device on … button is restored instead of disappearing.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.9',
     date: '2026-12-26',
