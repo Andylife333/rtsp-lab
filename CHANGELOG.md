@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.12] - 2026-12-26
+
+### Added
+
+- Calendar day cells show archive progress while a download job is running for that day: a small inset `conic-gradient` sector inside the active day cell visualizes the current percentage alongside the main progress bar.
+
 ## [1.23.11] - 2026-12-26
 
 ### Fixed
@@ -544,6 +550,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.12]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.12
 [1.23.11]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.11
 [1.23.10]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.10
 [1.23.9]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.9

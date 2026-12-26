@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.11'
+export const APP_VERSION = '1.23.12'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.12',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Calendar day cells show archive progress while a download job is running for that day: a small inset conic-gradient sector inside the active day cell visualizes the current percentage alongside the main progress bar.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.11',
     date: '2026-12-26',

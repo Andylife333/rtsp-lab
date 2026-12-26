@@ -354,6 +354,22 @@ function calendarCellStyle(cell: CalendarCell) {
   }
 }
 
+function calendarCellProgress(cell: CalendarCell) {
+  const job = archiveJob.value
+  if (!job || job.status !== 'running' || job.date !== cell.key)
+    return null
+  return Math.min(100, Math.max(0, job.percent))
+}
+
+function calendarCellProgressStyle(cell: CalendarCell) {
+  const progress = calendarCellProgress(cell)
+  if (progress === null)
+    return null
+  return {
+    background: `conic-gradient(#14b8a6 ${progress}%, rgba(148, 163, 184, 0.35) 0%)`,
+  }
+}
+
 function isFutureCell(cell: CalendarCell) {
   return dateKeyToMs(cell.key) > Date.now()
 }
@@ -977,7 +993,13 @@ onBeforeUnmount(() => {
                     @focus="onCalendarCellEnter(cell, $event)"
                     @mouseleave="onCalendarCellLeave"
                     @blur="onCalendarCellLeave"
-                  />
+                  >
+                    <span
+                      v-if="calendarCellProgress(cell) !== null"
+                      class="calendar-cell-progress"
+                      :style="calendarCellProgressStyle(cell)"
+                    />
+                  </button>
                   <span
                     v-else
                     class="block"
@@ -1282,6 +1304,7 @@ onBeforeUnmount(() => {
 }
 
 .cal-cell {
+  position: relative;
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -1294,6 +1317,12 @@ onBeforeUnmount(() => {
   border-radius: 1px;
   background-color: rgba(148, 163, 184, 0.16);
   cursor: pointer;
+}
+
+.calendar-cell-progress {
+  position: absolute;
+  inset: 20%;
+  pointer-events: none;
 }
 
 /* .calendar-grid {
