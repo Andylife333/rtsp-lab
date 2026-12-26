@@ -1,0 +1,34 @@
+# Development override with Vite dev server and HMR.
+# Usage: docker compose --env-file .env.development -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+services:
+  app:
+    build:
+      context: .
+      target: dev-stage
+    image: rtsp-lab:dev
+    command:
+      - sh
+      - -c
+      - pnpm sync-version && pnpm exec vite --host 0.0.0.0 --port 3000
+    environment:
+      NODE_ENV: development
+      VITE_WATCH_POLLING: '1'
+    volumes:
+      - ./src:/app/src
+      - ./server:/app/server
+      - ./public:/app/public
+      - ./locales:/app/locales
+      - ./scripts:/app/scripts
+      - ./python-dvr:/app/python-dvr
+      - ./index.html:/app/index.html
+      - ./package.json:/app/package.json
+      - ./pnpm-lock.yaml:/app/pnpm-lock.yaml
+      - ./pnpm-workspace.yaml:/app/pnpm-workspace.yaml
+      - ./vite.config.ts:/app/vite.config.ts
+      - ./tsconfig.json:/app/tsconfig.json
+      - ./uno.config.ts:/app/uno.config.ts
+      - ./eslint.config.js:/app/eslint.config.js
+      - ./CHANGELOG.md:/app/CHANGELOG.md
+      - ./.env:/app/.env
+      - ./.env.development:/app/.env.development
+      - ./.env.production:/app/.env.production

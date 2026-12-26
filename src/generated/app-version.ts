@@ -12,9 +12,28 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.24.0'
+export const APP_VERSION = '1.25.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.25.0',
+    date: '2026-12-27',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Docker dev container with Vite HMR: new dev-stage in Dockerfile (Node + pnpm + ffmpeg + python3) and docker-compose.dev.yml override that bind-mounts the source files into /app and runs Vite on http://localhost:3000 with polling watch enabled for Docker Desktop WSL mounts. Start it with docker compose --env-file .env.development -f docker-compose.yml -f docker-compose.dev.yml up -d --build; saving .vue/.ts files updates the page instantly without rebuilding the image. The production production-stage workflow is unchanged.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          'sqlite-web volume is mounted without :ro (while the app keeps running it in -r read-only mode), fixing unable to open database file with SQLite WAL/SHM files.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.24.0',
     date: '2026-12-26',

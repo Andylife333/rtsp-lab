@@ -8,7 +8,27 @@
 // biome-ignore lint: disable
 export {}
 declare global {
+  const DEFAULT_CLIP_HOLD_SEC: typeof import('./stores/storage').DEFAULT_CLIP_HOLD_SEC
+  const DEFAULT_CLIP_MIN_SEC: typeof import('./stores/storage').DEFAULT_CLIP_MIN_SEC
+  const DEFAULT_CLIP_PRE_ROLL_SEC: typeof import('./stores/storage').DEFAULT_CLIP_PRE_ROLL_SEC
+  const DEFAULT_CLIP_RELEASE_THRESHOLD: typeof import('./stores/storage').DEFAULT_CLIP_RELEASE_THRESHOLD
+  const DEFAULT_CLIP_RETENTION_DAYS: typeof import('./stores/storage').DEFAULT_CLIP_RETENTION_DAYS
+  const DEFAULT_CLIP_STORAGE_LIMIT_GB: typeof import('./stores/storage').DEFAULT_CLIP_STORAGE_LIMIT_GB
+  const DEFAULT_CLIP_THRESHOLD: typeof import('./stores/storage').DEFAULT_CLIP_THRESHOLD
+  const DEFAULT_EMAIL_ENDPOINT: typeof import('./stores/storage').DEFAULT_EMAIL_ENDPOINT
+  const DEFAULT_SENDER_MAIL_CONFIG: typeof import('./stores/storage').DEFAULT_SENDER_MAIL_CONFIG
+  const DEFAULT_SENSITIVITY: typeof import('./stores/storage').DEFAULT_SENSITIVITY
+  const DEFAULT_SOUND_THRESHOLD: typeof import('./stores/storage').DEFAULT_SOUND_THRESHOLD
+  const DEFAULT_WEBDAV_ENDPOINT: typeof import('./stores/storage').DEFAULT_WEBDAV_ENDPOINT
   const EffectScope: typeof import('vue').EffectScope
+  const MAX_CLIP_HOLD_SEC: typeof import('./stores/storage').MAX_CLIP_HOLD_SEC
+  const MAX_CLIP_MIN_SEC: typeof import('./stores/storage').MAX_CLIP_MIN_SEC
+  const MAX_CLIP_PRE_ROLL_SEC: typeof import('./stores/storage').MAX_CLIP_PRE_ROLL_SEC
+  const MAX_CLIP_RETENTION_DAYS: typeof import('./stores/storage').MAX_CLIP_RETENTION_DAYS
+  const MAX_CLIP_STORAGE_LIMIT_GB: typeof import('./stores/storage').MAX_CLIP_STORAGE_LIMIT_GB
+  const MAX_SENSITIVITY: typeof import('./stores/storage').MAX_SENSITIVITY
+  const MAX_STREAM_TITLE_LENGTH: typeof import('./stores/storage').MAX_STREAM_TITLE_LENGTH
+  const MIN_SENSITIVITY: typeof import('./stores/storage').MIN_SENSITIVITY
   const STORAGE_LS_KEY: typeof import('./stores/storage').STORAGE_LS_KEY
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const autoResetRef: typeof import('@vueuse/core').autoResetRef
@@ -58,6 +78,7 @@ declare global {
   const makeDestructurable: typeof import('@vueuse/core').makeDestructurable
   const markRaw: typeof import('vue').markRaw
   const nextTick: typeof import('vue').nextTick
+  const normalizeStreamTitle: typeof import('./stores/storage').normalizeStreamTitle
   const onActivated: typeof import('vue').onActivated
   const onBeforeMount: typeof import('vue').onBeforeMount
   const onBeforeRouteLeave: typeof import('vue-router').onBeforeRouteLeave
@@ -149,6 +170,7 @@ declare global {
   const useClipboardItems: typeof import('@vueuse/core').useClipboardItems
   const useCloned: typeof import('@vueuse/core').useCloned
   const useColorMode: typeof import('@vueuse/core').useColorMode
+  const useConfigSync: typeof import('./composables/useConfigSync').useConfigSync
   const useConfirmDialog: typeof import('@vueuse/core').useConfirmDialog
   const useCountdown: typeof import('@vueuse/core').useCountdown
   const useCounter: typeof import('@vueuse/core').useCounter
@@ -264,6 +286,7 @@ declare global {
   const useStorage: typeof import('@vueuse/core').useStorage
   const useStorageAsync: typeof import('@vueuse/core').useStorageAsync
   const useStorageStore: typeof import('./stores/storage').useStorageStore
+  const useStreamPlayer: typeof import('./composables/useStreamPlayer').useStreamPlayer
   const useStyleTag: typeof import('@vueuse/core').useStyleTag
   const useSupported: typeof import('@vueuse/core').useSupported
   const useSwipe: typeof import('@vueuse/core').useSwipe
@@ -325,7 +348,10 @@ declare global {
   export type { Component, Slot, Slots, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, ShallowRef, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
   // @ts-ignore
-  export type { StreamConfig, StorageData } from './stores/storage'
+  export type { StreamInfo } from './composables/useStreamPlayer'
+  import('./composables/useStreamPlayer')
+  // @ts-ignore
+  export type { CropRect, StreamConfig, WebdavEndpoint, EmailEndpoint, EndpointConfig, SenderMailConfig, StorageData } from './stores/storage'
   import('./stores/storage')
 }
 
@@ -334,7 +360,27 @@ import { UnwrapRef } from 'vue'
 declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
+    readonly DEFAULT_CLIP_HOLD_SEC: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_HOLD_SEC']>
+    readonly DEFAULT_CLIP_MIN_SEC: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_MIN_SEC']>
+    readonly DEFAULT_CLIP_PRE_ROLL_SEC: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_PRE_ROLL_SEC']>
+    readonly DEFAULT_CLIP_RELEASE_THRESHOLD: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_RELEASE_THRESHOLD']>
+    readonly DEFAULT_CLIP_RETENTION_DAYS: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_RETENTION_DAYS']>
+    readonly DEFAULT_CLIP_STORAGE_LIMIT_GB: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_STORAGE_LIMIT_GB']>
+    readonly DEFAULT_CLIP_THRESHOLD: UnwrapRef<typeof import('./stores/storage')['DEFAULT_CLIP_THRESHOLD']>
+    readonly DEFAULT_EMAIL_ENDPOINT: UnwrapRef<typeof import('./stores/storage')['DEFAULT_EMAIL_ENDPOINT']>
+    readonly DEFAULT_SENDER_MAIL_CONFIG: UnwrapRef<typeof import('./stores/storage')['DEFAULT_SENDER_MAIL_CONFIG']>
+    readonly DEFAULT_SENSITIVITY: UnwrapRef<typeof import('./stores/storage')['DEFAULT_SENSITIVITY']>
+    readonly DEFAULT_SOUND_THRESHOLD: UnwrapRef<typeof import('./stores/storage')['DEFAULT_SOUND_THRESHOLD']>
+    readonly DEFAULT_WEBDAV_ENDPOINT: UnwrapRef<typeof import('./stores/storage')['DEFAULT_WEBDAV_ENDPOINT']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
+    readonly MAX_CLIP_HOLD_SEC: UnwrapRef<typeof import('./stores/storage')['MAX_CLIP_HOLD_SEC']>
+    readonly MAX_CLIP_MIN_SEC: UnwrapRef<typeof import('./stores/storage')['MAX_CLIP_MIN_SEC']>
+    readonly MAX_CLIP_PRE_ROLL_SEC: UnwrapRef<typeof import('./stores/storage')['MAX_CLIP_PRE_ROLL_SEC']>
+    readonly MAX_CLIP_RETENTION_DAYS: UnwrapRef<typeof import('./stores/storage')['MAX_CLIP_RETENTION_DAYS']>
+    readonly MAX_CLIP_STORAGE_LIMIT_GB: UnwrapRef<typeof import('./stores/storage')['MAX_CLIP_STORAGE_LIMIT_GB']>
+    readonly MAX_SENSITIVITY: UnwrapRef<typeof import('./stores/storage')['MAX_SENSITIVITY']>
+    readonly MAX_STREAM_TITLE_LENGTH: UnwrapRef<typeof import('./stores/storage')['MAX_STREAM_TITLE_LENGTH']>
+    readonly MIN_SENSITIVITY: UnwrapRef<typeof import('./stores/storage')['MIN_SENSITIVITY']>
     readonly STORAGE_LS_KEY: UnwrapRef<typeof import('./stores/storage')['STORAGE_LS_KEY']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
@@ -384,6 +430,7 @@ declare module 'vue' {
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
+    readonly normalizeStreamTitle: UnwrapRef<typeof import('./stores/storage')['normalizeStreamTitle']>
     readonly onActivated: UnwrapRef<typeof import('vue')['onActivated']>
     readonly onBeforeMount: UnwrapRef<typeof import('vue')['onBeforeMount']>
     readonly onBeforeRouteLeave: UnwrapRef<typeof import('vue-router')['onBeforeRouteLeave']>
@@ -475,6 +522,7 @@ declare module 'vue' {
     readonly useClipboardItems: UnwrapRef<typeof import('@vueuse/core')['useClipboardItems']>
     readonly useCloned: UnwrapRef<typeof import('@vueuse/core')['useCloned']>
     readonly useColorMode: UnwrapRef<typeof import('@vueuse/core')['useColorMode']>
+    readonly useConfigSync: UnwrapRef<typeof import('./composables/useConfigSync')['useConfigSync']>
     readonly useConfirmDialog: UnwrapRef<typeof import('@vueuse/core')['useConfirmDialog']>
     readonly useCountdown: UnwrapRef<typeof import('@vueuse/core')['useCountdown']>
     readonly useCounter: UnwrapRef<typeof import('@vueuse/core')['useCounter']>
@@ -590,6 +638,7 @@ declare module 'vue' {
     readonly useStorage: UnwrapRef<typeof import('@vueuse/core')['useStorage']>
     readonly useStorageAsync: UnwrapRef<typeof import('@vueuse/core')['useStorageAsync']>
     readonly useStorageStore: UnwrapRef<typeof import('./stores/storage')['useStorageStore']>
+    readonly useStreamPlayer: UnwrapRef<typeof import('./composables/useStreamPlayer')['useStreamPlayer']>
     readonly useStyleTag: UnwrapRef<typeof import('@vueuse/core')['useStyleTag']>
     readonly useSupported: UnwrapRef<typeof import('@vueuse/core')['useSupported']>
     readonly useSwipe: UnwrapRef<typeof import('@vueuse/core')['useSwipe']>

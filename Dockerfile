@@ -12,6 +12,31 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 COPY . .
 RUN pnpm build
 
+# ── Stage 1b: Vite dev server with HMR (source is bind-mounted at runtime) ─
+FROM node:24-alpine AS dev-stage
+
+RUN apk add --no-cache ffmpeg tzdata python3
+RUN npm install -g pnpm@12.29.0
+
+ENV NODE_ENV=development \
+    HOST=0.0.0.0 \
+    PORT=3000
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile \
+ && chown -R node:node /app \
+ && mkdir -p /home/node/.local/share/pnpm \
+ && chown -R node:node /home/node
+COPY --chown=node:node . .
+
+USER node
+EXPOSE 3000
+
+CMD ["sh", "-c", "pnpm sync-version && pnpm exec vite --host 0.0.0.0 --port 3000"]
+
 # ── Stage 2: runtime — Node + ffmpeg + built dist ───────────────────────
 FROM node:24-alpine AS production-stage
 

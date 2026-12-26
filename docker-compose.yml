@@ -42,8 +42,8 @@ services:
     ports:
       - '${SQLITE_WEB_PORT:-8091}:8080'
     volumes:
-      # Same SQLite data as the app, mounted read-only
-      - rtsp-lab-data:/data:ro
+      # Same SQLite data as the app; sqlite-web itself runs with -r (read-only mode)
+      - rtsp-lab-data:/data
     # The image entrypoint already listens on 0.0.0.0:8080; -r opens activity.db read-only
     command: [-r, activity.db]
 

@@ -4,6 +4,16 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.25.0] - 2026-12-27
+
+### Added
+
+- **Docker dev container with Vite HMR**: new `dev-stage` in `Dockerfile` (Node + pnpm + ffmpeg + python3) and `docker-compose.dev.yml` override that bind-mounts the source files into `/app` and runs Vite on `http://localhost:3000` with polling watch enabled for Docker Desktop WSL mounts. Start it with `docker compose --env-file .env.development -f docker-compose.yml -f docker-compose.dev.yml up -d --build`; saving `.vue`/`.ts` files updates the page instantly without rebuilding the image. The production `production-stage` workflow is unchanged.
+
+### Fixed
+
+- `sqlite-web` volume is mounted without `:ro` (while the app keeps running it in `-r` read-only mode), fixing `unable to open database file` with SQLite WAL/SHM files.
+
 ## [1.24.0] - 2026-12-26
 
 ### Changed
@@ -559,6 +569,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.25.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.0
 [1.24.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.24.0
 [1.23.12]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.12
 [1.23.11]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.11

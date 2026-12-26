@@ -217,12 +217,15 @@ The image is self-contained: it includes Node 24, the built frontend (`dist/`), 
 
 Ports live in two env files at the project root:
 
-- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (Vite dev server), `SQLITE_WEB_PORT=8090` (SQLite viewer), `TZ=Europe/Moscow` (container timezone) and `RESTART_POLICY=no` (containers do not auto-start with Docker Desktop/Windows);
+- `.env.development` — local development: `APP_PORT=3000` (Docker / standalone server), `DEV_PORT=3333` (`pnpm dev` on the host), `SQLITE_WEB_PORT=8090` (SQLite viewer), `TZ=Europe/Moscow` (container timezone) and `RESTART_POLICY=no` (containers do not auto-start with Docker Desktop/Windows); the Docker dev override with HMR runs Vite on container port 3000;
 - `.env.production` — production: `APP_PORT=3010`, `APP_HOST=0.0.0.0`, `SQLITE_WEB_PORT=8091`, `TZ=Europe/Moscow` and `RESTART_POLICY=unless-stopped` (prepared for server 2, `192.168.0.140`);
 - `.env` — shared Python/archive settings: `FPS = "12"` and `OUTPUT_DIR = /home/andrew/projects/rtsp-lab/recordings`.
 
 ```bash
-# local / development → http://localhost:3000
+# local development with Vite HMR → http://localhost:3000
+docker compose --env-file .env.development -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+
+# local development as a production build (no HMR)
 docker compose --env-file .env.development up -d --build
 
 # production → http://localhost:3010 (or http://192.168.0.140:3010 on server 2)
@@ -232,10 +235,12 @@ docker compose --env-file .env.development logs -f app   # logs
 docker compose --env-file .env.development down          # stop and remove the container
 ```
 
+`docker-compose.dev.yml` runs the `dev-stage` image (Node + pnpm + ffmpeg + python3) and bind-mounts the source files (`src/`, `server/`, `public/`, `locales/`, `scripts/`, `python-dvr/` and config files) into `/app` while keeping `node_modules` from the image. Vite listens on `0.0.0.0:3000` inside the container, so saving any `.vue`/`.ts` file on the host updates the page at `http://localhost:3000` via HMR without rebuilding the image. The production `app` image (`production-stage`) and `--env-file .env.production` are unchanged. If `package.json` dependencies change, rebuild the dev image with `--build`.
+
 When rebuilding an existing installation, Docker retags the local `rtsp-lab:latest` image and keeps the previous one as an untagged (dangling) image (~300 MB). Remove it after an update with `docker image prune -f` (this only removes dangling images, not tagged images or volumes); optional build-cache cleanup: `docker builder prune -f`. Check space with `docker system df` and list leftovers with `docker image ls -f dangling=true`.
 
 - The host port is published as `${APP_PORT:-3010}:3000` and sqlite-web as `${SQLITE_WEB_PORT:-8091}:8080`: the compose defaults are the production ports `3010` / `8091`, so `docker compose up -d --build` without `--env-file` on production still starts on **3010** (and `pnpm start` / direct `node server/index.mjs` also default to `3010`). Dev explicitly passes `--env-file .env.development` to use `3000` / `8090`; change `APP_PORT` in the chosen env file or override it for a single run: `APP_PORT=3020 docker compose --env-file .env.production up -d --build`.
-- The same compose file also starts **`sqlite-web`** (`rtsp-lab-sqlite-web`) on `${SQLITE_WEB_PORT:-8090}:8080` with the `rtsp-lab-data` volume mounted read-only at `/data` and `-r activity.db` (read-only mode). It exposes all SQLite tables (`config`, `sources`, `activity`, `clips`, `events`), row browsing, sorting, CSV/JSON export and an SQL query tab.
+- The same compose file also starts **`sqlite-web`** (`rtsp-lab-sqlite-web`) on `${SQLITE_WEB_PORT:-8090}:8080` with the `rtsp-lab-data` volume mounted at `/data` and `-r activity.db` (sqlite-web read-only mode). It exposes all SQLite tables (`config`, `sources`, `activity`, `clips`, `events`), row browsing, sorting, CSV/JSON export and an SQL query tab.
 
 ### SQLite web viewer
 

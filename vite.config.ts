@@ -49,11 +49,14 @@ function Relay(): Plugin {
 export default defineConfig(({ mode }) => {
   // Load .env / .env.development / .env.production (all variables, not only VITE_*)
   const env = loadEnv(mode, process.cwd(), '')
+  const usePolling = process.env.VITE_WATCH_POLLING === '1' || env.VITE_WATCH_POLLING === '1'
 
   return {
     server: {
       // Dev server port comes from DEV_PORT in .env.development (fallback 3333)
       port: Number(env.DEV_PORT) || 3333,
+      // Docker Desktop WSL bind mounts do not always deliver inotify events; polling keeps HMR reliable
+      ...(usePolling ? { watch: { usePolling: true, interval: 300 } } : {}),
     },
 
     resolve: {
