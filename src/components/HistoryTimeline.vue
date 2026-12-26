@@ -324,9 +324,7 @@ function isFutureCell(cell: CalendarCell) {
 function isCellDim(cell: CalendarCell) {
   const dayEnd = nextDateKeyMs(cell.key)
   const cutoff = Date.now() - calendarRetentionDays.value * 24 * 60 * 60 * 1000
-  if (dayEnd <= cutoff)
-    return true
-  return isFutureCell(cell)
+  return dayEnd <= cutoff
 }
 
 function calendarCellClasses(cell: CalendarCell) {
@@ -879,7 +877,7 @@ onBeforeUnmount(() => {
             <div
               v-for="(label, dayIndex) in WEEKDAY_LABELS"
               :key="dayIndex"
-              class="text-[9px] text-gray-500 leading-none dark:text-gray-400"
+              class="text-right text-[8px] text-gray-500 leading-none dark:text-gray-400"
               :style="{ gridColumn: '1', gridRow: `${dayIndex + 1}` }"
             >
               {{ label }}
@@ -1212,7 +1210,7 @@ onBeforeUnmount(() => {
 
 .cal-cell-selected {
   outline: 2px solid #14b8a6;
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .cal-cell-today {
@@ -1237,6 +1235,6 @@ onBeforeUnmount(() => {
 
 .cal-cell:focus-visible {
   outline: 2px solid #14b8a6;
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 </style>

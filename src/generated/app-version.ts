@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.7'
+export const APP_VERSION = '1.23.8'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.8',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Calendar weekday labels (Mon … Sun) are right-aligned in the same weekday column and use a smaller 8px font.',
+          'Future days look the same as other days of the month (no dimming); they remain non-clickable.',
+          'Selected day border is drawn inside the cell (outline-offset: -2px) instead of outside the square.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.7',
     date: '2026-12-26',
