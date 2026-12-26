@@ -186,8 +186,9 @@ def make_mp4(source, destination, codec, fps, audio=None, input_format=None):
         # Re-encode HEVC/MPEG-4 to H.264 so the MP4 plays in all browsers
         command += [
             "-c:v", "libx264",
-            "-preset", "veryfast",
-            "-crf", "23",
+            "-preset", "ultrafast",
+            "-crf", "24",
+            "-threads", "2",
             "-pix_fmt", "yuv420p",
         ]
     if audio is not None:

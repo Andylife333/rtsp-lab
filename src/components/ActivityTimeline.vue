@@ -717,6 +717,17 @@ function onWindowResize() {
   updateScrollMetrics()
 }
 
+function onDocumentVisibilityChange() {
+  if (document.hidden)
+    return
+  fetchActivity()
+  updateCurrentTime()
+  draw()
+  if (followLive.value)
+    scrollToNow()
+  updateScrollMetrics()
+}
+
 onMounted(() => {
   store.hydrate()
   nextTick(() => {
@@ -728,8 +739,14 @@ onMounted(() => {
   fetchActivity()
   window.addEventListener('resize', onWindowResize)
   window.addEventListener('keydown', onWindowKeydown)
-  pollTimer = setInterval(fetchActivity, POLL_MS)
+  document.addEventListener('visibilitychange', onDocumentVisibilityChange)
+  pollTimer = setInterval(() => {
+    if (!document.hidden)
+      fetchActivity()
+  }, POLL_MS)
   tickTimer = setInterval(() => {
+    if (document.hidden)
+      return
     updateCurrentTime()
     draw()
     if (followLive.value)
@@ -746,6 +763,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onWindowKeydown)
+  document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
   if (pollTimer)
     clearInterval(pollTimer)
   if (tickTimer)

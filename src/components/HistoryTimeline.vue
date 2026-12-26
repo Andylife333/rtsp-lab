@@ -523,7 +523,8 @@ async function fetchCalendar() {
       if (day?.date)
         map[day.date] = day
     }
-    calendarDays.value = map
+    if (JSON.stringify(map) !== JSON.stringify(calendarDays.value))
+      calendarDays.value = map
     calendarRetentionDays.value = Number(data?.retentionDays) || 30
     calendarError.value = ''
   }
@@ -551,7 +552,9 @@ async function fetchEvents() {
     const data = await res.json()
     if (my !== eventsRequest)
       return
-    events.value = Array.isArray(data?.events) ? data.events : []
+    const nextEvents = Array.isArray(data?.events) ? data.events : []
+    if (JSON.stringify(nextEvents) !== JSON.stringify(events.value))
+      events.value = nextEvents
     eventsError.value = ''
   }
   catch (e) {
@@ -590,7 +593,8 @@ async function fetchArchiveStatus() {
       return
     }
     if (job.status === 'running') {
-      archiveJob.value = job
+      if (JSON.stringify(job) !== JSON.stringify(archiveJob.value))
+        archiveJob.value = job
       archiveJobError.value = ''
       return
     }
@@ -825,13 +829,28 @@ onMounted(() => {
       calendarResizeObserver.observe(calendarWrapEl.value)
     }
   })
-  calendarTimer = setInterval(fetchCalendar, CALENDAR_POLL_MS)
-  eventsTimer = setInterval(fetchEvents, EVENTS_POLL_MS)
+  calendarTimer = setInterval(() => {
+    if (!document.hidden)
+      fetchCalendar()
+  }, CALENDAR_POLL_MS)
+  eventsTimer = setInterval(() => {
+    if (!document.hidden)
+      fetchEvents()
+  }, EVENTS_POLL_MS)
   archiveStatusTimer = setInterval(() => {
-    if (archiveJob.value?.status === 'running')
+    if (!document.hidden && archiveJob.value?.status === 'running')
       void fetchArchiveStatus()
   }, 1000)
+  document.addEventListener('visibilitychange', onDocumentVisibilityChange)
 })
+
+function onDocumentVisibilityChange() {
+  if (document.hidden)
+    return
+  void fetchCalendar()
+  void fetchEvents()
+  void fetchArchiveStatus()
+}
 
 onBeforeUnmount(() => {
   calendarRequest++
@@ -846,6 +865,7 @@ onBeforeUnmount(() => {
     clearInterval(archiveStatusTimer)
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
 })
 </script>
 

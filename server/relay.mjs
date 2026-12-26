@@ -141,6 +141,14 @@ let monitorsStopping = false
 let monitorReady = Promise.resolve()
 /** @type {Map<string, any>} */
 const archiveJobs = new Map()
+/** @type {any[]} */
+const archiveQueue = []
+/** @type {any | null} */
+let archiveActiveJob = null
+/** @type {Map<string, { at: number, videos: any[] }>} */
+const archiveScanCache = new Map()
+const ARCHIVE_SCAN_CACHE_TTL_MS = 5000
+const ARCHIVE_QUEUE_LIMIT = 20
 /** @type {Map<string, Buffer>} */
 const archiveThumbnailCache = new Map()
 
@@ -1578,6 +1586,7 @@ async function saveAppConfig(rawConfig) {
   const now = Date.now()
   dbStatements.upsertConfig.run(JSON.stringify(config), now)
   syncMonitors(deriveEntriesFromConfig(config))
+  invalidateArchiveCache()
   return {
     config,
     updatedAt: now,
@@ -1941,6 +1950,11 @@ async function readArchiveRecording(camera, dateKey, recName) {
 
 async function scanArchiveVideos(rawSource = '', from = null, to = null, dateKey = null) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const cacheKey = `${source}|${Number.isFinite(from) ? from : ''}|${Number.isFinite(to) ? to : ''}|${dateKey || ''}`
+  const cached = archiveScanCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < ARCHIVE_SCAN_CACHE_TTL_MS)
+    return cached.videos.slice()
+
   const cameraMap = new Map()
   for (const camera of resolveArchiveCameras(source))
     cameraMap.set(camera.folder, camera)
@@ -1990,7 +2004,15 @@ async function scanArchiveVideos(rawSource = '', from = null, to = null, dateKey
       }
     }
   }
-  return videos.sort((a, b) => a.startedAt - b.startedAt)
+  const sorted = videos.sort((a, b) => a.startedAt - b.startedAt)
+  if (archiveScanCache.size >= 200)
+    archiveScanCache.clear()
+  archiveScanCache.set(cacheKey, { at: Date.now(), videos: sorted })
+  return sorted.slice()
+}
+
+function invalidateArchiveCache() {
+  archiveScanCache.clear()
 }
 
 function archiveRelativePathFromId(id) {
@@ -2037,6 +2059,7 @@ async function deleteArchiveVideoById(id) {
   }
   try {
     await rm(recDir, { recursive: true, force: true })
+    invalidateArchiveCache()
     return true
   }
   catch {
@@ -2162,6 +2185,8 @@ function updateArchiveJob(job, data) {
       job.message = job.error
       break
   }
+  if (phase === 'item-done' || phase === 'done' || phase === 'error')
+    invalidateArchiveCache()
 }
 
 function handleArchiveProgressLine(job, line) {
@@ -2198,6 +2223,135 @@ function killArchiveProcess(proc) {
   timer.unref?.()
 }
 
+function completeArchiveJob(job) {
+  if (!job.finishedAt)
+    job.finishedAt = Date.now()
+  job.proc = null
+  invalidateArchiveCache()
+  if (archiveActiveJob === job) {
+    archiveActiveJob = null
+    startNextArchiveJob()
+  }
+}
+
+function startNextArchiveJob() {
+  if (archiveActiveJob)
+    return
+  while (archiveQueue.length) {
+    const nextJob = archiveQueue.shift()
+    if (!nextJob || nextJob.status !== 'running' || nextJob.stopRequested)
+      continue
+    launchArchiveJob(nextJob)
+    return
+  }
+}
+
+function launchArchiveJob(job) {
+  archiveActiveJob = job
+  job.phase = 'starting'
+  job.message = `Starting download for ${job.date}...`
+  job.startedAt = Date.now()
+  job.finishedAt = null
+  job.proc = null
+
+  const args = [
+    ARCHIVE_SCRIPT,
+    '--start',
+    `${job.date} 00:00:00`,
+    '--end',
+    `${job.date} 23:59:59`,
+    '--host',
+    job.credentials.host,
+    '--user',
+    job.credentials.user,
+    '--camera',
+    String(job.cameraNumber),
+  ]
+  let proc
+  try {
+    proc = spawn(PYTHON_BIN, args, {
+      cwd: path.join(APP_ROOT, 'python-dvr'),
+      env: {
+        ...process.env,
+        DVR_PASSWORD: job.credentials.password,
+        OUTPUT_DIR: RECORDINGS_DIR,
+        PYTHONUNBUFFERED: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+    })
+  }
+  catch (err) {
+    job.status = 'error'
+    job.error = `Failed to start Python: ${err.message}`
+    job.message = job.error
+    completeArchiveJob(job)
+    return
+  }
+  job.proc = proc
+
+  let stdoutBuf = ''
+  let stderrBuf = ''
+  proc.stdout.setEncoding('utf8')
+  proc.stderr.setEncoding('utf8')
+  proc.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk
+    const lines = stdoutBuf.split(/\r?\n/)
+    stdoutBuf = lines.pop() ?? ''
+    for (const line of lines)
+      handleArchiveProgressLine(job, line)
+  })
+  proc.stderr.on('data', (chunk) => {
+    stderrBuf += chunk
+    if (stderrBuf.length > 8000)
+      stderrBuf = stderrBuf.slice(-8000)
+  })
+  proc.on('error', (err) => {
+    if (job.finishedAt)
+      return
+    if (job.stopRequested) {
+      job.status = 'stopped'
+      job.phase = 'stopped'
+      job.message = 'Stopped'
+      completeArchiveJob(job)
+      return
+    }
+    job.status = 'error'
+    job.error = err.code === 'ENOENT' ? 'python3 not found in the app container' : err.message
+    job.message = job.error
+    completeArchiveJob(job)
+  })
+  proc.on('close', (code) => {
+    if (stdoutBuf.trim())
+      handleArchiveProgressLine(job, stdoutBuf.trim())
+    if (job.finishedAt)
+      return
+    if (job.stopRequested) {
+      job.status = 'stopped'
+      job.phase = 'stopped'
+      job.message = 'Stopped'
+      completeArchiveJob(job)
+      return
+    }
+    if (code === 0 && job.status !== 'error') {
+      job.status = 'done'
+      job.phase = 'done'
+      job.percent = 100
+      job.message = job.total > 0
+        ? `${job.total}/${job.total} - done${job.failed ? ` (${job.failed} failed)` : ''}`
+        : 'No recordings found for this day'
+    }
+    else if (job.status !== 'error') {
+      job.status = 'error'
+      job.phase = 'error'
+      job.error = sanitize(stderrBuf).slice(-500) || `Python exited with code ${code}`
+      job.message = job.error
+    }
+    completeArchiveJob(job)
+  })
+}
+
 async function stopArchiveDownload(rawSource, rawDate) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const date = typeof rawDate === 'string' ? rawDate.trim() : ''
@@ -2206,8 +2360,20 @@ async function stopArchiveDownload(rawSource, rawDate) {
     return { job: null }
   if (job.status === 'running') {
     job.stopRequested = true
-    job.message = 'Stopping...'
-    killArchiveProcess(job.proc)
+    if (job.proc) {
+      job.message = 'Stopping...'
+      killArchiveProcess(job.proc)
+    }
+    else {
+      const index = archiveQueue.indexOf(job)
+      if (index >= 0)
+        archiveQueue.splice(index, 1)
+      job.status = 'stopped'
+      job.phase = 'stopped'
+      job.message = 'Stopped'
+      job.finishedAt = Date.now()
+      invalidateArchiveCache()
+    }
   }
   return { job: publicArchiveJob(job) }
 }
@@ -2243,18 +2409,24 @@ async function startArchiveDownload(rawSource, rawDate) {
     throw new RelayError(500, `Cannot create recordings directory: ${err.message}`)
   }
 
+  const queued = Boolean(archiveActiveJob)
+  if (queued && archiveQueue.length >= ARCHIVE_QUEUE_LIMIT)
+    throw new RelayError(429, 'Archive download queue is full')
+
   const job = {
+    source,
+    credentials,
     date,
     cameraFolder,
     cameraNumber,
     status: 'running',
-    phase: 'starting',
+    phase: queued ? 'queued' : 'starting',
     index: 0,
     total: 0,
     processed: 0,
     failed: 0,
     percent: 0,
-    message: `Starting download for ${date}...`,
+    message: queued ? 'Queued...' : `Starting download for ${date}...`,
     error: null,
     startedAt: Date.now(),
     finishedAt: null,
@@ -2262,106 +2434,11 @@ async function startArchiveDownload(rawSource, rawDate) {
     stopRequested: false,
   }
   archiveJobs.set(key, job)
-
-  const args = [
-    ARCHIVE_SCRIPT,
-    '--start',
-    `${date} 00:00:00`,
-    '--end',
-    `${date} 23:59:59`,
-    '--host',
-    credentials.host,
-    '--user',
-    credentials.user,
-    '--camera',
-    String(cameraNumber),
-  ]
-  let proc
-  try {
-    proc = spawn(PYTHON_BIN, args, {
-      cwd: path.join(APP_ROOT, 'python-dvr'),
-      env: {
-        ...process.env,
-        DVR_PASSWORD: credentials.password,
-        OUTPUT_DIR: RECORDINGS_DIR,
-        PYTHONUNBUFFERED: '1',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      detached: process.platform !== 'win32',
-    })
-  }
-  catch (err) {
-    job.status = 'error'
-    job.error = `Failed to start Python: ${err.message}`
-    job.message = job.error
-    job.finishedAt = Date.now()
+  if (queued) {
+    archiveQueue.push(job)
     return { job: publicArchiveJob(job) }
   }
-  job.proc = proc
-
-  let stdoutBuf = ''
-  let stderrBuf = ''
-  proc.stdout.setEncoding('utf8')
-  proc.stderr.setEncoding('utf8')
-  proc.stdout.on('data', (chunk) => {
-    stdoutBuf += chunk
-    const lines = stdoutBuf.split(/\r?\n/)
-    stdoutBuf = lines.pop() ?? ''
-    for (const line of lines)
-      handleArchiveProgressLine(job, line)
-  })
-  proc.stderr.on('data', (chunk) => {
-    stderrBuf += chunk
-    if (stderrBuf.length > 8000)
-      stderrBuf = stderrBuf.slice(-8000)
-  })
-  proc.on('error', (err) => {
-    if (job.finishedAt)
-      return
-    job.proc = null
-    if (job.stopRequested) {
-      job.status = 'stopped'
-      job.phase = 'stopped'
-      job.message = 'Stopped'
-      job.finishedAt = Date.now()
-      return
-    }
-    job.status = 'error'
-    job.error = err.code === 'ENOENT' ? 'python3 not found in the app container' : err.message
-    job.message = job.error
-    job.finishedAt = Date.now()
-  })
-  proc.on('close', (code) => {
-    if (stdoutBuf.trim())
-      handleArchiveProgressLine(job, stdoutBuf.trim())
-    if (job.finishedAt)
-      return
-    job.proc = null
-    if (job.stopRequested) {
-      job.status = 'stopped'
-      job.phase = 'stopped'
-      job.message = 'Stopped'
-      job.finishedAt = Date.now()
-      return
-    }
-    if (code === 0 && job.status !== 'error') {
-      job.status = 'done'
-      job.phase = 'done'
-      job.percent = 100
-      job.message = job.total > 0
-        ? `${job.total}/${job.total} - done${job.failed ? ` (${job.failed} failed)` : ''}`
-        : 'No recordings found for this day'
-    }
-    else if (job.status !== 'error') {
-      job.status = 'error'
-      job.phase = 'error'
-      job.error = sanitize(stderrBuf).slice(-500) || `Python exited with code ${code}`
-      job.message = job.error
-    }
-    job.finishedAt = Date.now()
-  })
-
+  launchArchiveJob(job)
   return { job: publicArchiveJob(job) }
 }
 

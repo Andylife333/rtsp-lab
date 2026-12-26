@@ -4,6 +4,15 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.24.0] - 2026-12-26
+
+### Changed
+
+- **Archive job queue**: only one archive Python/ffmpeg job runs at a time; additional requests are queued (`Queued...`) and started automatically when the active job finishes. Prevents several `libx264` transcodes from saturating CPU.
+- **Lower transcode CPU usage**: archive MP4 encoding uses `libx264 -preset ultrafast -threads 2 -crf 24`.
+- **Archive scan cache**: `scanArchiveVideos` results are cached for 5 seconds and invalidated when archive items finish, jobs stop, files are deleted or config is saved.
+- **UI polling**: calendar/events/activity/archive polls are paused while the browser tab is hidden and refreshed when it becomes visible; unchanged calendar/event/job payloads no longer trigger Vue updates.
+
 ## [1.23.12] - 2026-12-26
 
 ### Added
@@ -550,6 +559,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.24.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.24.0
 [1.23.12]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.12
 [1.23.11]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.11
 [1.23.10]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.10

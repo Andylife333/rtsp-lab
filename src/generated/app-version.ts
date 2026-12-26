@@ -12,9 +12,25 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.12'
+export const APP_VERSION = '1.24.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.24.0',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Archive job queue: only one archive Python/ffmpeg job runs at a time; additional requests are queued (Queued...) and started automatically when the active job finishes. Prevents several libx264 transcodes from saturating CPU.',
+          'Lower transcode CPU usage: archive MP4 encoding uses libx264 -preset ultrafast -threads 2 -crf 24.',
+          'Archive scan cache: scanArchiveVideos results are cached for 5 seconds and invalidated when archive items finish, jobs stop, files are deleted or config is saved.',
+          'UI polling: calendar/events/activity/archive polls are paused while the browser tab is hidden and refreshed when it becomes visible; unchanged calendar/event/job payloads no longer trigger Vue updates.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.12',
     date: '2026-12-26',
