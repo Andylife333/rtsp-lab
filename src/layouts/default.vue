@@ -29,7 +29,7 @@ const links = [
           <RouterLink
             :to="{ name: 'Versions' }"
             class="px-1 py-1.5 text-xs text-teal-600 font-medium dark:text-teal-400 hover:underline"
-            :title="`Version ${APP_VERSION} — all versions`"
+            :data-tooltip="`Version ${APP_VERSION} — all versions`"
             :aria-label="`Version ${APP_VERSION} — all versions`"
           >
             <sup>{{ APP_VERSION }}</sup>

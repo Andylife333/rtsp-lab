@@ -126,6 +126,7 @@ const hintLines = computed(() => {
     'Today',
     'Ctrl + wheel zoom · scroll or drag timeline',
     `Video ≥ ${threshold.value}% · Audio ≥ ${soundThreshold.value}%`,
+    'Color scale: gray = no data · teal = low → green → yellow = high · red = threshold',
   ]
   if (audioStatus.value === 'disabled')
     lines.push('Audio off')
@@ -779,7 +780,7 @@ onBeforeUnmount(() => {
         <span class="bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium font-mono dark:text-teal-300" aria-label="Date and current time">{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
-          :title="monitorError || statusLabel"
+          :data-tooltip="monitorError || statusLabel"
         >
           <span class="h-1.5 w-1.5 shrink-0" :class="statusDotClass" />
           {{ statusLabel }}
@@ -787,14 +788,6 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-        <span class="inline-flex items-center gap-1">
-          low
-          <span
-            class="inline-block h-2 w-14"
-            style="background: linear-gradient(90deg, hsl(190, 78%, 30%), hsl(120, 78%, 42%), hsl(50, 78%, 54%), hsl(0, 85%, 56%));"
-          />
-          high
-        </span>
         <span class="group relative inline-flex">
           <span
             class="h-4 w-4 inline-flex shrink-0 cursor-help items-center justify-center border border-gray-300 text-[10px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
@@ -838,14 +831,14 @@ onBeforeUnmount(() => {
         <div :style="{ height: `${ROW_GAP}px` }" />
         <div :style="{ height: `${CLIP_STRIP_HEIGHT}px` }" />
         <div :style="{ height: `${ROW_GAP}px` }" />
-        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :title="audioLabelTitle">
+        <div class="flex items-center" :style="{ height: `${HEAT_HEIGHT}px` }" :data-tooltip="audioLabelTitle">
           <span class="bg-gray-900/60 px-1 py-0.5 text-[10px] text-gray-100 tracking-wide uppercase">Audio</span>
         </div>
         <div :style="{ height: `${AXIS_HEIGHT}px` }" />
       </div>
     </div>
 
-    <div class="relative mt-2" title="Day overview — click or drag to scroll the timeline">
+    <div class="relative mt-2" data-tooltip="Day overview — click or drag to scroll the timeline">
       <canvas
         ref="overviewCanvasEl"
         class="block h-2.5 w-full cursor-pointer touch-none"
@@ -890,7 +883,7 @@ onBeforeUnmount(() => {
               type="button"
               class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
-              title="Close"
+              data-tooltip="Close"
               @click="closeClipModal"
             >
               ✕

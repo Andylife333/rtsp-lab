@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
+import StreamSourceUrl from '~/components/StreamSourceUrl.vue'
+import { maskSourceUrl } from '~/utils/source-url'
 
 defineOptions({
   name: 'MainPage',
@@ -10,6 +12,12 @@ const { stream, loading, error, videoEl, start, stop, dispose: disposePlayer } =
 
 /** Index of the current slide */
 const current = ref(0)
+
+const QUALITY_INFO: Record<string, string> = {
+  low: 'low — up to 640 px, ~400 kbps',
+  middle: 'middle — up to 960 px, ~1 Mbps',
+  high: 'high — up to 1280 px, ~2 Mbps',
+}
 
 const streams = computed(() => store.data.streams)
 const currentStream = computed(() => streams.value[current.value] ?? null)
@@ -68,6 +76,10 @@ function playCurrent() {
 function stopPlayback() {
   stop()
   error.value = ''
+}
+
+function formatStreamNumber(index: number) {
+  return `#${String(index + 1).padStart(3, '0')}`
 }
 
 function resetPlayback() {
@@ -183,25 +195,39 @@ onBeforeUnmount(() => {
               </template>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 p-3 text-sm">
-              <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
+            <div class="flex flex-wrap items-start gap-2 p-3 text-sm">
+              <span class="mt-0.5 w-9 shrink-0 text-xs text-gray-500 leading-4 font-mono dark:text-gray-400">{{ formatStreamNumber(index) }}</span>
               <span class="min-w-0 flex-1">
-                <span v-if="item.title" class="block truncate text-sm font-medium" :title="item.title">{{ item.title }}</span>
-                <span class="block truncate text-xs font-mono" :title="item.source">{{ item.source || '— no source —' }}</span>
+                <span class="flex items-center gap-1.5">
+                  <span class="i-carbon-camera block shrink-0 text-sm" aria-hidden="true" />
+                  <span v-if="item.title" class="block truncate text-sm font-medium leading-5" :data-tooltip="item.title">{{ item.title }}</span>
+                </span>
+                <span
+                  class="mt-0.5 block truncate text-[10px] text-gray-400 leading-tight font-mono dark:text-gray-500"
+                  :data-tooltip="item.source ? maskSourceUrl(item.source) : undefined"
+                >
+                  <StreamSourceUrl v-if="item.source" :source="item.source" />
+                  <template v-else>
+                    — no source —
+                  </template>
+                </span>
               </span>
-              <span class="shrink-0 bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
+              <span
+                class="shrink-0 cursor-help bg-gray-500/15 px-2 py-0.5 text-xs"
+                :data-tooltip="QUALITY_INFO[item.quality] || 'Quality profile'"
+              >{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
                 role="img"
                 :aria-label="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
-                :title="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
+                :data-tooltip="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
               >{{ item.audio === 'off' ? '🔇' : '🔈' }}</span>
               <button
                 v-if="index === current && (stream || loading)"
                 type="button"
                 class="shrink-0 cursor-pointer bg-red-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-red-700"
                 aria-label="Stop"
-                title="Stop"
+                data-tooltip="Stop"
                 @click="stopPlayback"
               >
                 ⏹︎ Stop
@@ -211,7 +237,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="shrink-0 cursor-pointer bg-teal-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-teal-700"
                 aria-label="Play"
-                title="Play"
+                data-tooltip="Play"
                 @click="playCurrent"
               >
                 ▶︎ Play

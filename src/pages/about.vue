@@ -59,7 +59,7 @@ useHead({
         href="https://t.me/Andysmoon"
         target="_blank"
         rel="noopener noreferrer"
-        title="@Andysmoon"
+        data-tooltip="@Andysmoon"
         class="text-teal-600 dark:text-teal-400 hover:underline"
       >Andylife</a>
     </p>

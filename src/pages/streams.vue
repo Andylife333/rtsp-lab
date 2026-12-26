@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { CropRect } from '~/stores/storage'
+import StreamSourceUrl from '~/components/StreamSourceUrl.vue'
 import { MAX_STREAM_TITLE_LENGTH, normalizeStreamTitle } from '~/stores/storage'
+import { maskSourceUrl } from '~/utils/source-url'
 
 defineOptions({
   name: 'StreamsPage',
@@ -39,6 +41,10 @@ const QUALITY_OPTIONS = [
   { value: 'middle', label: 'middle — up to 960 px, ~1 Mbps' },
   { value: 'high', label: 'high — up to 1280 px, ~2 Mbps' },
 ]
+
+function qualityInfo(value: string) {
+  return QUALITY_OPTIONS.find(option => option.value === value)?.label || value
+}
 
 const AUDIO_OPTIONS = ['on', 'off']
 
@@ -556,7 +562,7 @@ const infoRows = computed(() => {
           class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center text-teal-600 hover:bg-teal-600/15 dark:text-teal-400"
           :aria-expanded="formOpen"
           aria-label="Add stream"
-          title="Add stream"
+          data-tooltip="Add stream"
           @click="toggleForm"
         >
           <span class="i-carbon-add block text-base" />
@@ -594,27 +600,38 @@ const infoRows = computed(() => {
               class="min-w-0 flex flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left"
               :class="index === editingIndex ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
               :aria-pressed="index === editingIndex"
-              :title="index === editingIndex ? 'Close stream editor' : 'Open stream and start Play'"
+              :data-tooltip="index === editingIndex ? 'Close stream editor' : 'Open stream and start Play'"
               @click="clickStream(index)"
             >
               <span class="w-5 shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ index + 1 }}.</span>
               <span class="min-w-0 flex-1">
-                <span v-if="item.title" class="block truncate text-xs font-medium" :title="item.title">{{ item.title }}</span>
-                <span class="block truncate text-xs text-gray-500 font-mono dark:text-gray-400" :title="item.source || undefined">{{ item.source || '— no source —' }}</span>
+                <span v-if="item.title" class="block truncate text-xs font-medium" :data-tooltip="item.title">{{ item.title }}</span>
+                <span
+                  class="block truncate text-xs text-gray-500 font-mono dark:text-gray-400"
+                  :data-tooltip="item.source ? maskSourceUrl(item.source) : undefined"
+                >
+                  <StreamSourceUrl v-if="item.source" :source="item.source" />
+                  <template v-else>
+                    — no source —
+                  </template>
+                </span>
               </span>
-              <span class="shrink-0 bg-gray-500/15 px-2 py-0.5 text-xs">{{ item.quality || '—' }}</span>
+              <span
+                class="shrink-0 cursor-help bg-gray-500/15 px-2 py-0.5 text-xs"
+                :data-tooltip="item.quality ? qualityInfo(item.quality) : 'Quality profile'"
+              >{{ item.quality || '—' }}</span>
               <span
                 class="shrink-0 px-1 text-base leading-none"
                 role="img"
                 :aria-label="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
-                :title="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
+                :data-tooltip="`Audio: ${item.audio === 'off' ? 'off' : 'on'}`"
               >{{ item.audio === 'off' ? '🔇' : '🔈' }}</span>
             </button>
             <button
               type="button"
               class="h-7 w-7 flex shrink-0 cursor-pointer items-center justify-center text-red-500 hover:bg-red-500/15"
               :aria-label="`Remove stream ${index + 1}`"
-              title="Remove stream"
+              data-tooltip="Remove stream"
               @click="askRemove(index)"
             >
               <span class="i-carbon-close block text-base" />
@@ -733,7 +750,7 @@ const infoRows = computed(() => {
           <button
             type="button"
             class="absolute right-2 top-2 h-7 w-7 flex cursor-pointer items-center justify-center bg-black/70 text-white hover:bg-black/90"
-            title="Remove crop"
+            data-tooltip="Remove crop"
             aria-label="Remove crop"
             @pointerdown.stop
             @click="clearCrop"
@@ -762,7 +779,7 @@ const infoRows = computed(() => {
         type="button"
         class="min-w-28 shrink-0 cursor-pointer border border-red-500/50 px-5 py-2 text-red-600 active:bg-red-500/15 hover:bg-red-500/10 dark:text-red-400"
         aria-label="Stop"
-        title="Stop"
+        data-tooltip="Stop"
         @click="stop"
       >
         ⏹︎
@@ -773,7 +790,7 @@ const infoRows = computed(() => {
         :disabled="loading"
         class="min-w-28 shrink-0 cursor-pointer border border-transparent bg-teal-700 px-5 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-60"
         aria-label="Play"
-        title="Play"
+        data-tooltip="Play"
         @click="play"
       >
         ▶︎
@@ -787,7 +804,7 @@ const infoRows = computed(() => {
           :aria-expanded="qualityMenuOpen"
           aria-haspopup="listbox"
           :aria-label="`Quality: ${draftQuality || '—'}`"
-          :title="`Quality: ${draftQuality || '—'}`"
+          :data-tooltip="`Quality: ${draftQuality || '—'}`"
           @click="toggleQualityMenu"
         >
           {{ draftQualityLabel }}
@@ -822,7 +839,7 @@ const infoRows = computed(() => {
           :aria-expanded="audioMenuOpen"
           aria-haspopup="listbox"
           :aria-label="`Audio: ${draftAudio}`"
-          :title="`Audio: ${draftAudio}`"
+          :data-tooltip="`Audio: ${draftAudio}`"
           @click="toggleAudioMenu"
         >
           {{ draftAudio === 'off' ? '🔇' : '🔈' }}
@@ -857,7 +874,7 @@ const infoRows = computed(() => {
         :disabled="!stream"
         :aria-pressed="cropEditorOpen"
         aria-label="Crop"
-        :title="cropEditorOpen ? 'Remove crop (crop: null)' : (stream ? 'Crop: select the area for the slider' : 'Crop is available during playback')"
+        :data-tooltip="cropEditorOpen ? 'Remove crop (crop: null)' : (stream ? 'Crop: select the area for the slider' : 'Crop is available during playback')"
         @click="toggleCropEditor"
       >
         <span class="i-carbon-crop block text-base" aria-hidden="true" />
@@ -895,7 +912,7 @@ const infoRows = computed(() => {
           type="button"
           class="shrink-0 cursor-pointer border border-transparent bg-teal-700 px-4 py-2 text-white disabled:cursor-default active:bg-teal-900 hover:bg-teal-800 disabled:opacity-50"
           :disabled="!hasDraftChanges"
-          title="Apply changes"
+          data-tooltip="Apply changes"
           @click="saveEdits"
         >
           Save

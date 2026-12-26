@@ -4,6 +4,23 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.26.0] - 2026-12-27
+
+### Added
+
+- **Custom tooltips**: all native `title` hints are replaced with styled tooltips matching the `[?]` hint (dark background, 11px text, shadow, viewport-aware positioning, keyboard focus support and working hints on disabled controls) via `src/modules/tooltip.ts` and `data-tooltip` attributes.
+- **Blurred credentials in stream URLs**: passwords in displayed RTSP URLs are blurred in the main slider and Streams list, and masked with bullets in URL tooltips (`src/components/StreamSourceUrl.vue`, `src/utils/source-url.ts`).
+- **Archive target toggle**: Camera / Computer / Cloud segmented control in the Calendar block (Camera teal, Computer blue, Cloud disabled until cloud storage is configured).
+- **Calendar progress template**: decorative gray ProgressBar with a disabled Stop button and caption under the day grid.
+
+### Changed
+
+- Calendar and Events are now separate bordered blocks; the year selector is limited to the last 3 years and separated from the Calendar label, and year/stream dropdowns lost extra top/bottom padding.
+- The stream selector defaults to the first camera (`Front`) with a camera icon; the `All streams` mode was removed.
+- Activity timeline: removed the `low ... high` legend and documented the color scale in the `[?]` hint tooltip.
+- Stream row under the slider: `#001` numbering, camera icon before the title, top alignment, smaller gray URL text and a quality-profile tooltip on the quality badge.
+- Calendar cells use thin `0.5px` borders for the selected day and today.
+
 ## [1.25.1] - 2026-12-27
 
 ### Fixed
@@ -575,6 +592,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.26.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.26.0
 [1.25.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.1
 [1.25.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.0
 [1.24.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.24.0

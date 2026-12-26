@@ -15,5 +15,6 @@ declare module 'vue' {
     HistoryTimeline: typeof import('./components/HistoryTimeline.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    StreamSourceUrl: typeof import('./components/StreamSourceUrl.vue')['default']
   }
 }

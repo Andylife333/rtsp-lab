@@ -12,9 +12,35 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.25.1'
+export const APP_VERSION = '1.26.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.26.0',
+    date: '2026-12-27',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Custom tooltips: all native title hints are replaced with styled tooltips matching the [?] hint (dark background, 11px text, shadow, viewport-aware positioning, keyboard focus support and working hints on disabled controls) via src/modules/tooltip.ts and data-tooltip attributes.',
+          'Blurred credentials in stream URLs: passwords in displayed RTSP URLs are blurred in the main slider and Streams list, and masked with bullets in URL tooltips (src/components/StreamSourceUrl.vue, src/utils/source-url.ts).',
+          'Archive target toggle: Camera / Computer / Cloud segmented control in the Calendar block (Camera teal, Computer blue, Cloud disabled until cloud storage is configured).',
+          'Calendar progress template: decorative gray ProgressBar with a disabled Stop button and caption under the day grid.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Calendar and Events are now separate bordered blocks; the year selector is limited to the last 3 years and separated from the Calendar label, and year/stream dropdowns lost extra top/bottom padding.',
+          'The stream selector defaults to the first camera (Front) with a camera icon; the All streams mode was removed.',
+          'Activity timeline: removed the low ... high legend and documented the color scale in the [?] hint tooltip.',
+          'Stream row under the slider: #001 numbering, camera icon before the title, top alignment, smaller gray URL text and a quality-profile tooltip on the quality badge.',
+          'Calendar cells use thin 0.5px borders for the selected day and today.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.25.1',
     date: '2026-12-27',

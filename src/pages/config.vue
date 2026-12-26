@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
-        title="Copy to clipboard"
+        data-tooltip="Copy to clipboard"
         aria-label="Copy to clipboard"
         @click="copyConfig"
       >
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
-        title="Show QR code"
+        data-tooltip="Show QR code"
         aria-label="Show QR code"
         @click="showQrCode"
       >
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="h-8 w-8 inline-flex shrink-0 cursor-pointer items-center justify-center border border-gray-300 text-gray-600 dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-300"
-        title="Import from clipboard"
+        data-tooltip="Import from clipboard"
         aria-label="Import from clipboard"
         @click="importConfig"
       >
@@ -246,7 +246,7 @@ onBeforeUnmount(() => {
               type="button"
               class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10"
               aria-label="Close"
-              title="Close"
+              data-tooltip="Close"
               @click="closeQrDialog"
             >
               ✕
@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
               type="button"
               class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
-              title="Close"
+              data-tooltip="Close"
               @click="closeImportDialog"
             >
               ✕

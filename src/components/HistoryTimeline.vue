@@ -63,6 +63,11 @@ const CAL_WEEKDAY_WIDTH = 18
 const CAL_WEEKDAY_GAP = 10
 const MIN_CAL_CELL = 4
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const ARCHIVE_TARGETS = [
+  { value: 'camera', label: 'Camera', icon: 'i-carbon-camera', activeClass: 'bg-teal-600/15 text-teal-700 dark:text-teal-300' },
+  { value: 'computer', label: 'Computer', icon: 'i-carbon-laptop', activeClass: 'bg-blue-600/15 text-blue-700 dark:text-blue-300' },
+  { value: 'cloud', label: 'Cloud', icon: 'i-carbon-cloud', activeClass: 'bg-violet-600/15 text-violet-700 dark:text-violet-300', disabled: true },
+] as const
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CALENDAR_POLL_MS = 30_000
 const EVENTS_POLL_MS = 5_000
@@ -76,6 +81,7 @@ const selectedDateKey = ref(todayKey.value)
 const yearMenuOpen = ref(false)
 const streamMenuOpen = ref(false)
 const filterKey = ref('')
+const archiveTarget = ref<typeof ARCHIVE_TARGETS[number]['value']>('camera')
 const calendarDays = ref<Record<string, CalendarDay>>({})
 const calendarRetentionDays = ref(30)
 const calendarError = ref('')
@@ -189,8 +195,6 @@ const streamOptions = computed(() => {
 const filterStreamOption = computed(() => streamOptions.value.find(option => option.value === filterKey.value) ?? null)
 const filterSource = computed(() => filterStreamOption.value?.source ?? '')
 const filterLabel = computed(() => {
-  if (!filterSource.value)
-    return 'All streams'
   return filterStreamOption.value?.label || 'Stream'
 })
 const archivePromptLabel = computed(() => {
@@ -202,7 +206,7 @@ const selectedDayEnd = computed(() => nextDateKeyMs(selectedDateKey.value))
 
 const yearOptions = computed(() => {
   const current = nowDate.getFullYear()
-  return Array.from({ length: 6 }, (_, index) => current - index)
+  return Array.from({ length: 3 }, (_, index) => current - index)
 })
 
 const calendarMaxClipCount = computed(() => {
@@ -796,9 +800,11 @@ function hasThumb(event: ClipEvent) {
 }
 
 watch(streamOptions, (options) => {
-  if (filterKey.value && !options.some(option => option.value === filterKey.value))
+  if (options.length && !options.some(option => option.value === filterKey.value))
+    filterKey.value = options[0].value
+  else if (!options.length && filterKey.value)
     filterKey.value = ''
-})
+}, { immediate: true })
 
 watch([filterSource, selectedYear], () => {
   calendarDays.value = {}
@@ -874,20 +880,22 @@ onBeforeUnmount(() => {
     <section ref="calendarSectionEl" class="relative border border-gray-200 p-3 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
-          <div ref="yearDropdownEl" class="relative">
+          <span class="py-0.5 text-sm font-medium">Calendar</span>
+          <div ref="yearDropdownEl" class="relative ml-3">
             <button
               type="button"
               class="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 text-sm font-medium hover:bg-gray-500/10"
               :aria-expanded="yearMenuOpen"
               aria-haspopup="listbox"
+              aria-label="Year"
               @click="toggleYearMenu"
             >
-              Calendar {{ selectedYear }}
+              {{ selectedYear }}
               <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
             </button>
             <div
               v-if="yearMenuOpen"
-              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white shadow-lg dark:border-gray-600 dark:bg-gray-900"
               role="listbox"
               aria-label="Year"
             >
@@ -914,25 +922,16 @@ onBeforeUnmount(() => {
               aria-haspopup="listbox"
               @click="toggleStreamMenu"
             >
+              <span class="i-carbon-camera block text-sm" aria-hidden="true" />
               {{ filterLabel }}
               <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
             </button>
             <div
               v-if="streamMenuOpen"
-              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
+              class="absolute left-0 top-full z-20 mt-1 min-w-24 overflow-hidden border border-gray-300 bg-white shadow-lg dark:border-gray-600 dark:bg-gray-900"
               role="listbox"
               aria-label="Stream filter"
             >
-              <button
-                type="button"
-                role="option"
-                class="block w-full cursor-pointer px-3 py-1 text-left text-xs"
-                :class="!filterSource ? 'bg-teal-600/15 font-medium text-teal-700 dark:text-teal-300' : 'hover:bg-gray-500/10'"
-                :aria-selected="!filterSource"
-                @click="setFilter('')"
-              >
-                All streams
-              </button>
               <button
                 v-for="option in streamOptions"
                 :key="option.value"
@@ -949,22 +948,23 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <span class="inline-flex items-center gap-1 text-[10px] text-gray-500 dark:text-gray-400">
-          less
-          <span class="inline-flex gap-0.5">
-            <span class="h-2 w-2 bg-gray-500/20" />
-            <span class="h-2 w-2 bg-teal-500/30" />
-            <span class="h-2 w-2 bg-teal-500/55" />
-            <span class="h-2 w-2 bg-teal-500/80" />
-            <span class="h-2 w-2 bg-teal-600" />
-          </span>
-          more
-        </span>
+        <div class="inline-flex border border-gray-300 dark:border-gray-600" role="group" aria-label="Archive target">
+          <button
+            v-for="target in ARCHIVE_TARGETS"
+            :key="target.value"
+            type="button"
+            class="inline-flex cursor-pointer items-center gap-1 border-r border-gray-300 px-2 py-0.5 text-[10px] disabled:cursor-not-allowed last:border-r-0 dark:border-gray-600 disabled:opacity-40"
+            :class="archiveTarget === target.value ? target.activeClass : 'text-gray-500 enabled:hover:bg-gray-500/10 dark:text-gray-400'"
+            :disabled="'disabled' in target && target.disabled"
+            :aria-pressed="archiveTarget === target.value"
+            :data-tooltip="'disabled' in target && target.disabled ? `${target.label} (not configured)` : target.label"
+            @click="archiveTarget = target.value"
+          >
+            <span :class="target.icon" class="block text-xs" aria-hidden="true" />
+            {{ target.label }}
+          </button>
+        </div>
       </div>
-
-      <p v-if="!filterSource" class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-        Showing all streams combined ({{ streamOptions.length }} stream{{ streamOptions.length === 1 ? '' : 's' }})
-      </p>
 
       <p v-if="calendarError" class="mt-2 text-red-600 dark:text-red-400">
         Failed to load calendar: {{ calendarError }}
@@ -1032,6 +1032,27 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <!-- Decorative progress scale styled after the Activity timeline overview slider -->
+      <div class="mt-2 h-2.5 flex items-center gap-2">
+        <div class="relative h-2.5 flex-1 select-none" aria-hidden="true">
+          <div class="h-full w-full overflow-hidden" style="background: rgba(148, 163, 184, 0.12);">
+            <div class="h-full" style="width: 62%; background: rgba(148, 163, 184, 0.38);" />
+          </div>
+        </div>
+        <button
+          type="button"
+          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-red-500/50 px-2.5 text-xs text-red-600 leading-none disabled:cursor-not-allowed hover:bg-red-500/10 dark:text-red-400 disabled:opacity-40 disabled:hover:bg-transparent"
+          disabled
+          data-tooltip="Stop"
+        >
+          <span class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
+          Stop
+        </button>
+      </div>
+      <p class="mt-1 text-left text-[9px] text-gray-500 leading-tight dark:text-gray-400">
+        Some text here ...
+      </p>
+
       <div
         v-if="calendarHover"
         class="pointer-events-none absolute z-30 w-40 bg-gray-900/95 px-2 py-1 text-[11px] text-white shadow-lg"
@@ -1065,7 +1086,7 @@ onBeforeUnmount(() => {
               </div>
               <button
                 type="button"
-                class="h-5 shrink-0 cursor-pointer border border-red-500/50 px-2 leading-none text-[11px] text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                class="h-5 shrink-0 cursor-pointer border border-red-500/50 px-2 text-[11px] text-red-600 leading-none hover:bg-red-500/10 dark:text-red-400"
                 @click="stopArchiveDownload"
               >
                 Stop
@@ -1085,8 +1106,10 @@ onBeforeUnmount(() => {
           {{ archiveJobError }}
         </p>
       </div>
+    </section>
 
-      <div class="mt-4">
+    <section class="relative mt-3 border border-gray-200 p-3 dark:border-gray-700">
+      <div>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <span class="text-sm font-medium">Events · {{ formatDateLong(selectedDateKey) }}</span>
           <span class="text-gray-500 dark:text-gray-400">{{ events.length }}</span>
@@ -1106,7 +1129,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="relative h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 bg-gray-500/10 dark:border-gray-700"
-                :title="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
+                :data-tooltip="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
                 :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
                 @click="openEvent(event)"
               >
@@ -1148,7 +1171,7 @@ onBeforeUnmount(() => {
                     type="button"
                     class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
                     :disabled="event.status === 'recording' || deletingIds[event.clipId]"
-                    :title="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
+                    :data-tooltip="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
                     :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
                     @click="deleteEvent(event)"
                   >
@@ -1189,7 +1212,7 @@ onBeforeUnmount(() => {
               type="button"
               class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 hover:bg-gray-500/10 dark:text-gray-400"
               aria-label="Close"
-              title="Close"
+              data-tooltip="Close"
               @click="closeEventModal"
             >
               ✕
@@ -1225,7 +1248,7 @@ onBeforeUnmount(() => {
               type="button"
               class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-500 disabled:cursor-default hover:bg-gray-500/10 dark:text-gray-400 disabled:opacity-40"
               aria-label="Close"
-              title="Close"
+              data-tooltip="Close"
               :disabled="periodBusy"
               @click="closePeriodDialog"
             >
@@ -1235,7 +1258,7 @@ onBeforeUnmount(() => {
 
           <div v-if="!periodConfirm" class="p-4">
             <p class="text-gray-600 dark:text-gray-300">
-              Choose the date range to delete clips for {{ filterSource ? filterLabel : 'all streams' }}:
+              Choose the date range to delete clips for {{ filterLabel }}:
             </p>
             <div class="mt-3 flex flex-wrap gap-3">
               <label class="min-w-0 flex-1">
@@ -1278,7 +1301,7 @@ onBeforeUnmount(() => {
 
           <div v-else class="p-4">
             <p class="text-gray-700 dark:text-gray-200">
-              Delete all clips for {{ filterSource ? filterLabel : 'all streams' }} from
+              Delete all clips for {{ filterLabel }} from
               <span class="font-mono">{{ formatDateLong(periodFromKey) }}</span>
               to
               <span class="font-mono">{{ formatDateLong(periodToKey) }}</span>?
@@ -1334,7 +1357,6 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 1px;
   background-color: rgba(148, 163, 184, 0.16);
   cursor: pointer;
 }
@@ -1371,12 +1393,15 @@ onBeforeUnmount(() => {
 }
 
 .cal-cell-selected {
-  outline: 2px solid #14b8a6;
-  outline-offset: -2px;
+  /* outline: 2px solid #14b8a6;
+  outline-offset: -2px; */
+
+  border: 0.5px solid #14b8a6;
 }
 
 .cal-cell-today {
-  box-shadow: inset 0 0 0 1px #f59e0b;
+  /* box-shadow: inset 0 0 0 1px #f59e0b; */
+  border: 0.5px solid #f59e0b;
 }
 
 .cal-cell-dim {
