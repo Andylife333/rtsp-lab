@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.25.0'
+export const APP_VERSION = '1.25.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.25.1',
+    date: '2026-12-27',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Archive mount in docker-compose.yml now uses the relative source ./recordings (mounted to /home/andrew/projects/rtsp-lab/recordings inside the container), so it resolves to the real project recordings folder from both WSL and Docker Desktop/Windows Compose, fixing [Errno 13] Permission denied caused by an empty root-owned mount.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.25.0',
     date: '2026-12-27',

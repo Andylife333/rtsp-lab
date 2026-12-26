@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.25.1] - 2026-12-27
+
+### Fixed
+
+- Archive mount in `docker-compose.yml` now uses the relative source `./recordings` (mounted to `/home/andrew/projects/rtsp-lab/recordings` inside the container), so it resolves to the real project recordings folder from both WSL and Docker Desktop/Windows Compose, fixing `[Errno 13] Permission denied` caused by an empty root-owned mount.
+
 ## [1.25.0] - 2026-12-27
 
 ### Added
@@ -569,6 +575,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.25.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.1
 [1.25.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.0
 [1.24.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.24.0
 [1.23.12]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.12
