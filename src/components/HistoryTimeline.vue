@@ -53,6 +53,7 @@ interface ArchiveJob {
 const CAL_CELL = 8
 const CAL_GAP = 2
 const CAL_WEEKDAY_WIDTH = 20
+const MIN_CAL_CELL = 4
 const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', '']
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CALENDAR_POLL_MS = 30_000
@@ -228,7 +229,7 @@ const calendarCellSize = computed(() => {
     return CAL_CELL
   const gapTotal = (count - 1) * CAL_GAP
   const size = (available - CAL_WEEKDAY_WIDTH - gapTotal) / count
-  return Math.max(4, Math.floor(size * 100) / 100)
+  return Math.max(MIN_CAL_CELL, Math.floor(size))
 })
 
 const calendarMonthLabels = computed(() => {
@@ -248,6 +249,14 @@ const calendarMonthLabels = computed(() => {
 })
 
 const calendarGridWidth = computed(() => CAL_WEEKDAY_WIDTH + calendarWeeks.value.length * (calendarCellSize.value + CAL_GAP) - CAL_GAP)
+
+const calendarGridStyle = computed(() => ({
+  gridTemplateColumns: `${CAL_WEEKDAY_WIDTH - CAL_GAP}px repeat(${calendarWeeks.value.length}, ${calendarCellSize.value}px)`,
+  gridTemplateRows: `repeat(7, ${calendarCellSize.value}px)`,
+  columnGap: `${CAL_GAP}px`,
+  rowGap: `${CAL_GAP}px`,
+  width: `${calendarGridWidth.value}px`,
+}))
 
 function updateCalendarWidth() {
   const el = calendarWrapEl.value
@@ -861,51 +870,42 @@ onBeforeUnmount(() => {
             :style="{ left: `${month.left}px` }"
           >{{ month.label }}</span>
 
-          <div class="flex">
-            <div class="flex shrink-0 flex-col" :style="{ width: `${CAL_WEEKDAY_WIDTH - 2}px`, gap: `${CAL_GAP}px` }">
-              <div
-                v-for="(label, index) in WEEKDAY_LABELS"
-                :key="index"
-                class="text-[9px] text-gray-500 leading-none dark:text-gray-400"
-                :style="{ height: `${calendarCellSize}px` }"
-              >
-                {{ label }}
-              </div>
+          <div class="calendar-grid" :style="calendarGridStyle">
+            <div
+              v-for="(label, dayIndex) in WEEKDAY_LABELS"
+              :key="dayIndex"
+              class="text-[9px] text-gray-500 leading-none dark:text-gray-400"
+              :style="{ gridColumn: '1', gridRow: `${dayIndex + 1}` }"
+            >
+              {{ label }}
             </div>
 
-            <div class="flex" :style="{ gap: `${CAL_GAP}px` }">
-              <div
-                v-for="(week, weekIndex) in calendarWeeks"
-                :key="weekIndex"
-                class="flex flex-col"
-                :style="{ gap: `${CAL_GAP}px` }"
-              >
-                <template v-for="(cell, dayIndex) in week" :key="dayIndex">
-                  <button
-                    v-if="cell"
-                    type="button"
-                    class="cal-cell"
-                    :class="calendarCellClasses(cell)"
-                    :style="[calendarCellStyle(cell), { width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
-                    :aria-label="calendarCellTitle(cell)"
-                    :aria-pressed="cell.key === selectedDateKey"
-                    :aria-disabled="isFutureCell(cell) ? 'true' : undefined"
-                    :tabindex="isFutureCell(cell) ? -1 : undefined"
-                    :data-date="cell.key"
-                    @click="selectDay(cell)"
-                    @mouseenter="onCalendarCellEnter(cell, $event)"
-                    @focus="onCalendarCellEnter(cell, $event)"
-                    @mouseleave="onCalendarCellLeave"
-                    @blur="onCalendarCellLeave"
-                  />
-                  <span
-                    v-else
-                    class="block"
-                    :style="{ width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }"
-                  />
-                </template>
-              </div>
-            </div>
+            <template v-for="(week, weekIndex) in calendarWeeks" :key="weekIndex">
+              <template v-for="(cell, dayIndex) in week" :key="dayIndex">
+                <button
+                  v-if="cell"
+                  type="button"
+                  class="cal-cell"
+                  :class="calendarCellClasses(cell)"
+                  :style="[calendarCellStyle(cell), { gridColumn: `${weekIndex + 2}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }]"
+                  :aria-label="calendarCellTitle(cell)"
+                  :aria-pressed="cell.key === selectedDateKey"
+                  :aria-disabled="isFutureCell(cell) ? 'true' : undefined"
+                  :tabindex="isFutureCell(cell) ? -1 : undefined"
+                  :data-date="cell.key"
+                  @click="selectDay(cell)"
+                  @mouseenter="onCalendarCellEnter(cell, $event)"
+                  @focus="onCalendarCellEnter(cell, $event)"
+                  @mouseleave="onCalendarCellLeave"
+                  @blur="onCalendarCellLeave"
+                />
+                <span
+                  v-else
+                  class="block"
+                  :style="{ gridColumn: `${weekIndex + 2}`, gridRow: `${dayIndex + 1}`, width: `${calendarCellSize}px`, height: `${calendarCellSize}px` }"
+                />
+              </template>
+            </template>
           </div>
         </div>
       </div>
@@ -1180,6 +1180,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.calendar-grid {
+  display: grid;
+  align-items: stretch;
+  justify-items: stretch;
+}
+
 .cal-cell {
   padding: 0;
   border: 0;

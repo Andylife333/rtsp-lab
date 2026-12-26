@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.23.5'
+export const APP_VERSION = '1.23.6'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.23.6',
+    date: '2026-12-26',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Calendar day cells are now rendered with CSS Grid and an integer pixel cell size (floor(available / weeks)), so all week columns and day rows have identical dimensions (no subpixel rounding differences between flex columns). Month labels and weekday labels keep the same layout.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.23.5',
     date: '2026-12-26',

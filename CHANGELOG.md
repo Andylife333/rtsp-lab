@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.23.6] - 2026-12-26
+
+### Fixed
+
+- Calendar day cells are now rendered with CSS Grid and an integer pixel cell size (`floor(available / weeks)`), so all week columns and day rows have identical dimensions (no subpixel rounding differences between flex columns). Month labels and weekday labels keep the same layout.
+
 ## [1.23.5] - 2026-12-26
 
 ### Changed
@@ -502,6 +508,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.23.6]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.6
 [1.23.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.5
 [1.23.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.4
 [1.23.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.23.3
