@@ -70,6 +70,25 @@ interface ComputerDownloadJob {
   finishedAt: number | null
 }
 
+interface CloudUploadJob {
+  status: 'running' | 'paused' | 'done' | 'error'
+  phase: string
+  percent: number
+  activeDate: string | null
+  dayTotal: number
+  dayIndex: number
+  dayProcessed: number
+  dayFailed: number
+  processedDays: number
+  totalDays: number
+  cameraNumber: number
+  year: number
+  message: string
+  error: string | null
+  startedAt: number
+  finishedAt: number | null
+}
+
 const CAL_CELL = 8
 const CAL_GAP = 2
 const CAL_WEEKDAY_WIDTH = 18
@@ -115,6 +134,7 @@ const thumbFailed = ref<Record<string, boolean>>({})
 const deletingIds = ref<Record<string, boolean>>({})
 const cameraJob = ref<CameraListJob | null>(null)
 const computerJob = ref<ComputerDownloadJob | null>(null)
+const cloudJob = ref<CloudUploadJob | null>(null)
 const calendarLoaded = ref(false)
 const calendarTotalClips = ref(0)
 const periodDialogOpen = ref(false)
@@ -175,6 +195,11 @@ function formatTooltipDate(key: string) {
   const d = new Date(dateKeyToMs(key))
   const weekday = d.toLocaleDateString('en-US', { weekday: 'short' })
   return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}, ${weekday}`
+}
+
+function formatShortDate(key: string) {
+  const d = new Date(dateKeyToMs(key))
+  return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`
 }
 
 function formatDurationCompact(ms: number) {
@@ -250,10 +275,21 @@ const currentJob = computed(() => {
     return cameraJob.value
   if (archiveTarget.value === 'computer')
     return computerJob.value
+  if (archiveTarget.value === 'cloud')
+    return cloudJob.value
   return null
 })
 const currentJobPaused = computed(() => currentJob.value?.status === 'paused')
 const currentJobActive = computed(() => currentJob.value?.status === 'running' || currentJob.value?.status === 'paused')
+const jobToggleButtonClass = computed(() => {
+  if (!currentJobPaused.value)
+    return 'border-red-500/50 text-red-600 hover:bg-red-500/10 dark:text-red-400'
+  if (archiveTarget.value === 'computer')
+    return 'border-blue-600/50 text-blue-700 hover:bg-blue-600/10 dark:text-blue-300'
+  if (archiveTarget.value === 'cloud')
+    return 'border-violet-600/50 text-violet-700 hover:bg-violet-600/10 dark:text-violet-300'
+  return 'border-teal-600/50 text-teal-700 hover:bg-teal-600/10 dark:text-teal-300'
+})
 const calendarProgressPercent = computed(() => {
   const job = currentJob.value
   if (job)
@@ -277,6 +313,20 @@ const calendarProgressText = computed(() => {
     return `${label}: ${count} ${unit}${count === 1 ? '' : 's'} for ${selectedYear.value}`
   }
   return 'Ready'
+})
+const cameraDoneSummary = computed(() => {
+  if (!calendarLoaded.value)
+    return 'Jobs done'
+  const dates = Object.keys(calendarDays.value)
+    .filter(date => (calendarDays.value[date]?.clipCount || 0) > 0)
+    .sort()
+  const total = calendarTotalClips.value || dates.reduce((sum, date) => sum + (calendarDays.value[date]?.clipCount || 0), 0)
+  if (!dates.length)
+    return `Jobs done · 0 recordings for ${selectedYear.value}`
+  const first = formatShortDate(dates[0])
+  const last = formatShortDate(dates[dates.length - 1])
+  const period = first === last ? first : `${first} – ${last}`
+  return `Jobs done · ${total} recording${total === 1 ? '' : 's'} · ${period}`
 })
 
 const calendarWeeks = computed(() => {
@@ -429,6 +479,9 @@ function calendarCellProcessingState(cell: CalendarCell) {
   const computer = computerJob.value
   if (archiveTarget.value === 'computer' && computer && computer.activeDate === cell.key && (computer.status === 'running' || computer.status === 'paused'))
     return computer.status
+  const cloud = cloudJob.value
+  if (archiveTarget.value === 'cloud' && cloud && cloud.activeDate === cell.key && (cloud.status === 'running' || cloud.status === 'paused'))
+    return cloud.status
   return null
 }
 
@@ -566,6 +619,9 @@ async function fetchCalendar() {
     const nextDownloadJob = data?.downloadJob || null
     if (JSON.stringify(nextDownloadJob) !== JSON.stringify(computerJob.value))
       computerJob.value = nextDownloadJob
+    const nextUploadJob = data?.uploadJob || null
+    if (JSON.stringify(nextUploadJob) !== JSON.stringify(cloudJob.value))
+      cloudJob.value = nextUploadJob
     const map: Record<string, CalendarDay> = {}
     for (const day of data?.days || []) {
       if (day?.date)
@@ -612,6 +668,58 @@ async function fetchEvents() {
     if (my !== eventsRequest)
       return
     eventsError.value = e instanceof Error ? e.message : 'Failed to load events'
+  }
+}
+
+async function startCloudUpload() {
+  const source = filterSource.value
+  if (!source || archiveTarget.value !== 'cloud')
+    return
+  const year = selectedYear.value
+  try {
+    const res = await fetch('/api/archive/cloud/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year, action: 'start', today: todayKey.value }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'cloud')
+      return
+    calendarError.value = ''
+    if (data?.job)
+      cloudJob.value = data.job
+    void fetchCalendar()
+  }
+  catch (e) {
+    calendarError.value = e instanceof Error ? e.message : 'Cannot start cloud upload'
+  }
+}
+
+async function toggleCloudUpload() {
+  const job = cloudJob.value
+  const source = filterSource.value
+  if (!job || !source || (job.status !== 'running' && job.status !== 'paused'))
+    return
+  const year = selectedYear.value
+  const action = job.status === 'paused' ? 'resume' : 'pause'
+  try {
+    const res = await fetch('/api/archive/cloud/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year, action }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'cloud')
+      return
+    if (data?.job)
+      cloudJob.value = data.job
+  }
+  catch (e) {
+    calendarError.value = e instanceof Error ? e.message : 'Cloud upload control failed'
   }
 }
 
@@ -846,6 +954,7 @@ watch([filterSource, selectedYear, archiveTarget], () => {
   calendarHover.value = null
   cameraJob.value = null
   computerJob.value = null
+  cloudJob.value = null
   calendarLoaded.value = false
   calendarTotalClips.value = 0
   fetchCalendar()
@@ -886,7 +995,11 @@ onMounted(() => {
   cameraStatusTimer = setInterval(() => {
     if (document.hidden)
       return
-    const activeJob = archiveTarget.value === 'computer' ? computerJob.value : cameraJob.value
+    const activeJob = archiveTarget.value === 'computer'
+      ? computerJob.value
+      : archiveTarget.value === 'cloud'
+        ? cloudJob.value
+        : cameraJob.value
     if (activeJob?.status === 'running')
       void fetchCalendar()
   }, 500)
@@ -1103,9 +1216,9 @@ onBeforeUnmount(() => {
           v-if="currentJobActive"
           type="button"
           class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border px-2.5 text-xs leading-none"
-          :class="currentJobPaused ? 'border-teal-600/50 text-teal-700 hover:bg-teal-600/10 dark:text-teal-300' : 'border-red-500/50 text-red-600 hover:bg-red-500/10 dark:text-red-400'"
+          :class="jobToggleButtonClass"
           :data-tooltip="currentJobPaused ? 'Continue' : 'Stop'"
-          @click="archiveTarget === 'computer' ? toggleComputerDownload() : toggleCameraListing()"
+          @click="archiveTarget === 'computer' ? toggleComputerDownload() : archiveTarget === 'cloud' ? toggleCloudUpload() : toggleCameraListing()"
         >
           <span v-if="currentJobPaused" class="i-carbon-play-filled block text-xs" aria-hidden="true" />
           <span v-else class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
@@ -1131,12 +1244,22 @@ onBeforeUnmount(() => {
           <span class="i-carbon-download block text-xs" aria-hidden="true" />
           Download
         </button>
+        <button
+          v-else-if="archiveTarget === 'cloud'"
+          type="button"
+          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-violet-600/50 px-2.5 text-xs text-violet-700 leading-none hover:bg-violet-600/10 dark:text-violet-300"
+          data-tooltip="Upload local recordings to cloud"
+          @click="startCloudUpload"
+        >
+          <span class="i-carbon-cloud-upload block text-xs" aria-hidden="true" />
+          Upload
+        </button>
       </div>
       <p
         class="mt-1 text-left text-[9px] leading-tight"
         :class="cameraJob?.status === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'"
       >
-        {{ showCalendarProgressText ? calendarProgressText : 'Jobs done' }}
+        {{ showCalendarProgressText ? calendarProgressText : (archiveTarget === 'camera' ? cameraDoneSummary : 'Jobs done') }}
       </p>
 
       <div

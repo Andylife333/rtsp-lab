@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -156,6 +158,7 @@ const ARCHIVE_SCAN_CACHE_TTL_MS = 5000
 const ARCHIVE_QUEUE_LIMIT = 20
 const cameraListJobs = new Map()
 const computerDownloadJobs = new Map()
+const cloudUploadJobs = new Map()
 /** @type {Map<string, Buffer>} */
 const archiveThumbnailCache = new Map()
 
@@ -794,6 +797,9 @@ function monitorActivityPercent(prev, cur) {
 function queueActivityPoint(sourceId, kind, score) {
   if (!activeSourceIds.has(sourceId))
     return
+  const monitor = monitors.get(sourceId)
+  if (!monitor || monitor.userStopped || monitor.paused)
+    return
   const ts = Math.floor(Date.now() / 1000) * 1000
   const key = `${sourceId}|${ts}`
   let row = pendingActivity.get(key)
@@ -1058,6 +1064,7 @@ function ensureMonitor(entry) {
       stopping: false,
       paused: false,
       pausedBy: new Set(),
+      userStopped: false,
     }
     monitors.set(key, monitor)
     startMonitorProcess(monitor)
@@ -1224,6 +1231,19 @@ function initSchema() {
       PRIMARY KEY (source_id, date)
     ) WITHOUT ROWID;
 
+    CREATE TABLE IF NOT EXISTS cloud_files (
+      source_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      recording TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      relative_path TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      uploaded_at INTEGER NOT NULL,
+      PRIMARY KEY (source_id, relative_path)
+    ) WITHOUT ROWID;
+
+    CREATE INDEX IF NOT EXISTS idx_cloud_files_source_date ON cloud_files(source_id, date);
+
     -- Reserved for Stage 3: motion/sound events, clip files in DATA_DIR/clips, notifications
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1283,6 +1303,23 @@ function prepareDbStatements() {
         count = excluded.count,
         duration_ms = excluded.duration_ms,
         updated_at = excluded.updated_at
+    `),
+    selectCloudDays: db.prepare(`
+      SELECT date, COUNT(*) AS count
+      FROM cloud_files
+      WHERE source_id = ? AND date >= ? AND date <= ? AND file_name = 'video.mp4'
+      GROUP BY date
+      ORDER BY date
+    `),
+    upsertCloudFile: db.prepare(`
+      INSERT INTO cloud_files (source_id, date, recording, file_name, relative_path, size_bytes, uploaded_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(source_id, relative_path) DO UPDATE SET
+        date = excluded.date,
+        recording = excluded.recording,
+        file_name = excluded.file_name,
+        size_bytes = excluded.size_bytes,
+        uploaded_at = excluded.uploaded_at
     `),
     upsertActivity: db.prepare(`
       INSERT INTO activity (source_id, ts, video, audio)
@@ -1385,7 +1422,7 @@ function dbTransaction(fn) {
 function flushActivity() {
   if (!db || !dbStatements || !pendingActivity.size)
     return
-  const rows = [...pendingActivity.values()]
+  const rows = [...pendingActivity.values()].filter(row => !monitors.get(row.sourceId)?.userStopped)
   pendingActivity.clear()
   try {
     dbTransaction(() => {
@@ -1686,6 +1723,38 @@ async function initMonitorStorage() {
   activityMaintenanceTimer.unref?.()
 }
 
+async function setMonitorUserStopped(rawSource, action) {
+  await monitorReady
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  if (!source)
+    throw new RelayError(400, 'Stream source is required')
+  if (action !== 'start' && action !== 'stop')
+    throw new RelayError(400, 'Invalid monitor action')
+  const monitor = monitors.get(activityKey(source))
+  if (!monitor)
+    throw new RelayError(404, 'Monitor not found')
+  if (action === 'stop') {
+    monitor.userStopped = true
+    await pauseMonitorForSource(source, 'user')
+    for (const [key, row] of [...pendingActivity.entries()]) {
+      if (row.sourceId === monitor.key)
+        pendingActivity.delete(key)
+    }
+  }
+  else {
+    monitor.userStopped = false
+    resumeMonitorForSource(source, 'user')
+    if (!monitor.paused && monitor.status === 'paused')
+      monitor.status = 'connecting'
+  }
+  return {
+    source,
+    status: monitor.status,
+    userStopped: monitor.userStopped === true,
+    error: monitor.error || undefined,
+  }
+}
+
 async function applyMonitorConfig(rawSources) {
   await monitorReady
   if (!Array.isArray(rawSources))
@@ -1726,6 +1795,7 @@ function getMonitorActivity(rawSource, query = {}) {
     return {
       source,
       status: 'inactive',
+      userStopped: false,
       audioStatus: 'inactive',
       bucket: bucketSeconds,
       from,
@@ -1739,7 +1809,24 @@ function getMonitorActivity(rawSource, query = {}) {
     return {
       source,
       status: 'inactive',
+      userStopped: false,
       audioStatus: 'inactive',
+      bucket: bucketSeconds,
+      from,
+      to,
+      now,
+      points: [],
+      audio: [],
+    }
+  }
+  if (monitor?.userStopped) {
+    const audioStatus = !monitor.audioEnabled ? 'disabled' : monitor.hasAudio === false ? 'none' : monitor.status
+    return {
+      source,
+      status: monitor.status,
+      userStopped: true,
+      error: monitor.error || undefined,
+      audioStatus,
       bucket: bucketSeconds,
       from,
       to,
@@ -1781,6 +1868,7 @@ function getMonitorActivity(rawSource, query = {}) {
   return {
     source,
     status,
+    userStopped: monitor ? monitor.userStopped === true : false,
     error: monitor?.error || undefined,
     audioStatus,
     audioEnabled: monitor ? monitor.audioEnabled : undefined,
@@ -3065,6 +3153,678 @@ function controlComputerDownloadJob(rawSource, rawYear, action, rawToday) {
   }
   return publicComputerDownloadJob(job)
 }
+
+function getWebdavConfig() {
+  const config = readStoredConfig()
+  const webdav = (config?.endpoints || []).find(endpoint => endpoint?.type === 'webdav')
+  if (!webdav || !webdav.enabled || !webdav.url)
+    throw new RelayError(400, 'WebDAV endpoint is not configured')
+  let url
+  try {
+    url = new URL(webdav.url)
+  }
+  catch {
+    throw new RelayError(400, 'Invalid WebDAV URL')
+  }
+  const basePath = [
+    url.pathname.replace(/^\/+|\/+$/g, ''),
+    String(webdav.remotePath || '').replace(/^\/+|\/+$/g, ''),
+  ].filter(Boolean).join('/')
+  return {
+    url,
+    basePath,
+    username: webdav.username || '',
+    password: webdav.password || '',
+  }
+}
+
+function webdavAuthHeader(wd) {
+  return `Basic ${Buffer.from(`${wd.username}:${wd.password}`).toString('base64')}`
+}
+
+function webdavUrlFor(wd, relativePath = '', isDir = false) {
+  const url = new URL(wd.url.toString())
+  const full = [wd.basePath, relativePath].filter(Boolean).join('/')
+  url.pathname = `/${full.split('/').filter(Boolean).map(segment => encodeURIComponent(segment)).join('/')}`
+  if (isDir && !url.pathname.endsWith('/'))
+    url.pathname += '/'
+  return url.toString()
+}
+
+function cloudMimeType(fileName) {
+  if (fileName.endsWith('.mp4'))
+    return 'video/mp4'
+  if (fileName.endsWith('.json'))
+    return 'application/json'
+  if (fileName.endsWith('.jpg') || fileName.endsWith('.jpeg'))
+    return 'image/jpeg'
+  return 'application/octet-stream'
+}
+
+let webdavRequestChain = Promise.resolve()
+const WEBDAV_REQUEST_GAP_MS = 80
+
+function withWebdavLock(fn) {
+  const run = webdavRequestChain.then(fn, fn)
+  const next = () => new Promise(resolve => setTimeout(resolve, WEBDAV_REQUEST_GAP_MS))
+  webdavRequestChain = run.then(next, next)
+  return run
+}
+
+function isRetryableWebdavError(err) {
+  if (!err || err.name === 'AbortError')
+    return false
+  const code = String(err.code || '')
+  const message = String(err.message || '')
+  return ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN'].includes(code)
+    || /socket hang up|ECONNRESET|aborted|timed out/i.test(message)
+}
+
+function webdavRawRequest(urlString, options = {}) {
+  const makeAbortError = () => {
+    const err = new Error('WebDAV request paused')
+    err.name = 'AbortError'
+    return err
+  }
+  if (options.signal?.aborted)
+    return Promise.reject(makeAbortError())
+  return withWebdavLock(async () => {
+    let lastError
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (options.signal?.aborted)
+        throw makeAbortError()
+      try {
+        return await webdavRawRequestOnce(urlString, options)
+      }
+      catch (err) {
+        if (err?.name === 'AbortError' || options.signal?.aborted)
+          throw err
+        lastError = err
+        if (!isRetryableWebdavError(err) || attempt === 2)
+          throw err
+        await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
+      }
+    }
+    throw lastError
+  })
+}
+
+function webdavRawRequestOnce(urlString, { method = 'GET', headers = {}, bodyPath = null, size = 0, contentType = '', signal = null } = {}) {
+  const makeAbortError = () => {
+    const err = new Error('WebDAV request paused')
+    err.name = 'AbortError'
+    return err
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(makeAbortError())
+      return
+    }
+    const url = new URL(urlString)
+    const requestFn = url.protocol === 'https:' ? httpsRequest : httpRequest
+    let settled = false
+    let stream = null
+    let req = null
+    let abortHandler = null
+    const cleanup = () => {
+      if (signal && abortHandler)
+        signal.removeEventListener('abort', abortHandler)
+    }
+    const finish = (fn, value) => {
+      if (settled)
+        return
+      settled = true
+      cleanup()
+      fn(value)
+    }
+    abortHandler = () => {
+      if (stream)
+        stream.destroy()
+      if (req)
+        req.destroy()
+      finish(reject, makeAbortError())
+    }
+    const requestHeaders = { ...headers, Connection: 'close' }
+    if (bodyPath) {
+      requestHeaders['Content-Length'] = String(size)
+      if (contentType)
+        requestHeaders['Content-Type'] = contentType
+    }
+    try {
+      req = requestFn(url, { method, headers: requestHeaders, agent: false }, (res) => {
+        const chunks = []
+        let total = 0
+        res.on('data', (chunk) => {
+          if (method !== 'HEAD' && total < 65536) {
+            chunks.push(chunk)
+            total += chunk.length
+          }
+        })
+        res.on('end', () => {
+          finish(resolve, {
+            status: res.statusCode || 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        })
+        res.on('error', err => finish(reject, err))
+      })
+    }
+    catch (err) {
+      finish(reject, err)
+      return
+    }
+    req.on('error', err => finish(reject, err))
+    if (signal)
+      signal.addEventListener('abort', abortHandler, { once: true })
+    if (bodyPath) {
+      stream = createReadStream(bodyPath)
+      stream.on('error', (err) => {
+        req.destroy()
+        finish(reject, err)
+      })
+      stream.pipe(req)
+    }
+    else {
+      req.end()
+    }
+  })
+}
+
+async function webdavFileInfo(wd, relativePath, signal) {
+  const url = webdavUrlFor(wd, relativePath)
+  const auth = webdavAuthHeader(wd)
+  try {
+    const res = await webdavRawRequest(url, {
+      method: 'HEAD',
+      headers: { Authorization: auth },
+      signal,
+    })
+    if (res.status === 404)
+      return { exists: false, size: null }
+    if (res.status === 401 || res.status === 403)
+      throw new RelayError(502, `WebDAV HTTP ${res.status}`)
+    if (res.status >= 200 && res.status < 300) {
+      const rawLength = res.headers['content-length']
+      const length = rawLength === undefined ? NaN : Number(Array.isArray(rawLength) ? rawLength[0] : rawLength)
+      if (Number.isFinite(length) && length >= 0)
+        return { exists: true, size: length }
+    }
+    if (![405, 501].includes(res.status) && !(res.status >= 200 && res.status < 300))
+      throw new RelayError(502, `WebDAV HTTP ${res.status}`)
+  }
+  catch (err) {
+    if (err?.name === 'AbortError' || err instanceof RelayError)
+      throw err
+    throw new RelayError(502, `WebDAV request failed: ${err.message}`)
+  }
+  const res = await webdavRawRequest(url, {
+    method: 'PROPFIND',
+    headers: { Authorization: auth, Depth: '0' },
+    signal,
+  })
+  if (res.status === 404)
+    return { exists: false, size: null }
+  if (res.status === 401 || res.status === 403)
+    throw new RelayError(502, `WebDAV HTTP ${res.status}`)
+  if (res.status !== 207 && !(res.status >= 200 && res.status < 300))
+    throw new RelayError(502, `WebDAV HTTP ${res.status}`)
+  const match = /<(?:[a-z0-9]+:)?getcontentlength[^>]*>(\d+)</i.exec(res.body)
+  return { exists: true, size: match ? Number(match[1]) : null }
+}
+
+async function webdavEnsureDir(wd, dirPath, job, signal) {
+  if (!dirPath || job.ensuredDirs.has(dirPath))
+    return
+  const slash = dirPath.lastIndexOf('/')
+  if (slash >= 0)
+    await webdavEnsureDir(wd, dirPath.slice(0, slash), job, signal)
+  const res = await webdavRawRequest(webdavUrlFor(wd, dirPath, true), {
+    method: 'MKCOL',
+    headers: { Authorization: webdavAuthHeader(wd) },
+    signal,
+  })
+  if (res.status === 401 || res.status === 403)
+    throw new RelayError(502, `WebDAV MKCOL HTTP ${res.status}`)
+  if (![200, 201, 204, 301, 405].includes(res.status))
+    throw new RelayError(502, `WebDAV MKCOL HTTP ${res.status}`)
+  job.ensuredDirs.add(dirPath)
+}
+
+async function webdavPutFile(wd, relativePath, filePath, size, signal) {
+  const res = await webdavRawRequest(webdavUrlFor(wd, relativePath), {
+    method: 'PUT',
+    headers: { Authorization: webdavAuthHeader(wd) },
+    bodyPath: filePath,
+    size,
+    contentType: cloudMimeType(relativePath),
+    signal,
+  })
+  if (res.status < 200 || res.status >= 300)
+    throw new RelayError(502, `WebDAV PUT HTTP ${res.status}`)
+}
+async function listLocalArchiveCloudFiles(source, dateKey) {
+  const camera = resolveArchiveCameras(source)[0]
+  if (!camera)
+    throw new RelayError(404, 'Stream not found in config')
+  const dayDir = path.join(RECORDINGS_DIR, camera.folder, dateKey)
+  const entries = await readdir(dayDir, { withFileTypes: true }).catch(() => [])
+  const files = []
+  for (const recEntry of entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    const recDir = path.join(dayDir, recEntry.name)
+    let videoInfo
+    try {
+      videoInfo = await stat(path.join(recDir, 'video.mp4'))
+    }
+    catch {
+      continue
+    }
+    if (!videoInfo.isFile() || videoInfo.size <= 0)
+      continue
+    for (const fileName of ['meta.json', 'thumb.jpg', 'video.mp4']) {
+      const filePath = path.join(recDir, fileName)
+      let info
+      try {
+        info = await stat(filePath)
+      }
+      catch {
+        continue
+      }
+      if (!info.isFile() || info.size <= 0)
+        continue
+      files.push({
+        date: dateKey,
+        recording: recEntry.name,
+        fileName,
+        filePath,
+        relativePath: `recordings/${camera.folder}/${dateKey}/${recEntry.name}/${fileName}`,
+        sizeBytes: info.size,
+      })
+    }
+  }
+  return { camera, files }
+}
+
+function upsertCloudFileRecord(source, file) {
+  if (!dbStatements)
+    return
+  try {
+    dbStatements.upsertCloudFile.run(
+      activityKey(source),
+      file.date,
+      file.recording,
+      file.fileName,
+      file.relativePath,
+      Math.max(0, Math.round(file.sizeBytes)),
+      Date.now(),
+    )
+  }
+  catch {}
+}
+
+function readCloudDayCounts(source, startKey, endKey) {
+  if (!dbStatements)
+    return []
+  try {
+    return dbStatements.selectCloudDays.all(activityKey(source), startKey, endKey)
+      .map(row => ({ date: row.date, count: Number(row.count) || 0 }))
+      .filter(row => row.date && row.count > 0)
+  }
+  catch {
+    return []
+  }
+}
+
+function publicCloudUploadJob(job) {
+  return {
+    status: job.status,
+    phase: job.phase,
+    percent: job.percent,
+    activeDate: job.activeDate,
+    dayTotal: job.dayTotal,
+    dayIndex: job.dayIndex,
+    dayProcessed: job.dayProcessed,
+    dayFailed: job.dayFailed,
+    processedDays: job.processedDays,
+    totalDays: job.totalDays,
+    cameraNumber: job.cameraNumber,
+    year: job.year,
+    message: job.message,
+    error: job.error,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+  }
+}
+
+function getCloudUploadJob(rawSource, rawYear) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source || !Number.isInteger(year))
+    return null
+  return cloudUploadJobs.get(cameraJobKey(source, year)) || null
+}
+
+function cloudUploadMessage(job) {
+  if (job.status === 'paused')
+    return
+  if (job.status === 'error') {
+    job.message = `Upload failed: ${job.error}`
+    job.lastProgressMessage = job.message
+    return
+  }
+  if (job.status === 'done') {
+    if (job.stoppedEarly)
+      job.message = `No local recordings for ${CAMERA_EMPTY_DAYS_LIMIT} days — stopped cloud upload for ${job.year}`
+    else
+      job.message = `Cloud upload finished for ${job.year}`
+    job.lastProgressMessage = job.message
+    return
+  }
+  if (!job.activeDate) {
+    job.message = `Preparing cloud upload for ${job.year}…`
+  }
+  else if (job.dayTotal > 0) {
+    const phase = job.phase === 'uploading' ? 'uploading' : job.phase === 'done' ? 'done' : job.phase || 'uploading'
+    const position = phase === 'done'
+      ? `${job.dayProcessed}/${job.dayTotal}`
+      : `${Math.max(1, job.dayIndex)}/${job.dayTotal}`
+    job.message = `${job.activeDate} · ${position} · ${phase}`
+  }
+  else {
+    job.message = `${job.activeDate} · checking local files`
+  }
+  job.lastProgressMessage = job.message
+}
+
+function updateCloudUploadPercent(job) {
+  if (job.dayTotal <= 0) {
+    job.percent = 0
+    return
+  }
+  if (job.phase === 'done') {
+    job.percent = 100
+    return
+  }
+  if (job.phase === 'uploading') {
+    job.percent = Math.max(1, Math.min(99, Math.round(((job.dayProcessed + 0.5) / job.dayTotal) * 100)))
+    return
+  }
+  job.percent = 0
+}
+
+function failCloudUploadJob(job, message) {
+  if (job.finishedAt)
+    return
+  job.fileBusy = false
+  job.abortController = null
+  job.finishedAt = Date.now()
+  job.status = 'error'
+  job.phase = 'error'
+  job.error = message || 'Upload failed'
+  job.activeDate = null
+  job.percent = 0
+  job.files = []
+  cloudUploadMessage(job)
+}
+
+function finishCloudUploadJob(job, stoppedEarly = false) {
+  if (job.finishedAt)
+    return
+  job.fileBusy = false
+  job.abortController = null
+  job.status = 'done'
+  job.phase = 'done'
+  job.activeDate = null
+  job.files = []
+  job.percent = 100
+  job.stoppedEarly = stoppedEarly
+  job.finishedAt = Date.now()
+  cloudUploadMessage(job)
+}
+
+function completeCloudUploadDay(job) {
+  if (job.finishedAt)
+    return
+  const hadLocal = job.dayTotal > 0
+  job.emptyStreak = hadLocal ? 0 : job.emptyStreak + 1
+  job.processedDays++
+  job.index++
+  job.activeDate = null
+  job.files = []
+  job.fileIndex = 0
+  job.dayTotal = 0
+  job.dayIndex = 0
+  job.dayProcessed = 0
+  job.dayFailed = 0
+  job.percent = 0
+  job.fileBusy = false
+  job.abortController = null
+  job.dayPreparing = false
+  job.updatedAt = Date.now()
+  if (job.emptyStreak >= CAMERA_EMPTY_DAYS_LIMIT) {
+    finishCloudUploadJob(job, true)
+    return
+  }
+  if (job.processedDays >= job.totalDays || job.index >= job.dates.length) {
+    finishCloudUploadJob(job)
+    return
+  }
+  if (job.status !== 'running')
+    return
+  continueCloudUploadJob(job)
+}
+
+async function startCloudUploadDay(job, dateKey) {
+  if (job.finishedAt || job.status !== 'running')
+    return
+  job.activeDate = dateKey
+  job.phase = 'listing'
+  job.percent = 0
+  job.dayTotal = 0
+  job.dayIndex = 0
+  job.dayProcessed = 0
+  job.dayFailed = 0
+  job.files = []
+  job.fileIndex = 0
+  job.fileBusy = false
+  job.abortController = null
+  job.dayPreparing = true
+  job.ensuredDirs = new Set()
+  job.updatedAt = Date.now()
+  cloudUploadMessage(job)
+  let listing
+  try {
+    listing = await listLocalArchiveCloudFiles(job.source, dateKey)
+  }
+  catch (err) {
+    job.dayPreparing = false
+    failCloudUploadJob(job, err instanceof RelayError ? err.message : (err?.message || 'Cannot read local archive'))
+    return
+  }
+  job.dayPreparing = false
+  if (job.finishedAt || job.activeDate !== dateKey)
+    return
+  job.files = listing.files
+  job.dayTotal = listing.files.length
+  job.fileIndex = 0
+  job.dayIndex = 0
+  job.dayProcessed = 0
+  job.updatedAt = Date.now()
+  if (!listing.files.length) {
+    cloudUploadMessage(job)
+    completeCloudUploadDay(job)
+    return
+  }
+  if (job.status !== 'running')
+    return
+  void processNextCloudFile(job)
+}
+
+async function processNextCloudFile(job) {
+  if (job.finishedAt || job.status !== 'running' || job.fileBusy)
+    return
+  if (job.fileIndex >= job.files.length) {
+    completeCloudUploadDay(job)
+    return
+  }
+  const file = job.files[job.fileIndex]
+  job.fileBusy = true
+  job.dayIndex = job.fileIndex + 1
+  job.phase = 'uploading'
+  job.updatedAt = Date.now()
+  updateCloudUploadPercent(job)
+  cloudUploadMessage(job)
+  const controller = new AbortController()
+  job.abortController = controller
+  try {
+    const wd = getWebdavConfig()
+    const remote = await webdavFileInfo(wd, file.relativePath, controller.signal)
+    const alreadyUploaded = remote.exists && remote.size !== null && remote.size === file.sizeBytes
+    if (!alreadyUploaded) {
+      const slash = file.relativePath.lastIndexOf('/')
+      if (slash > 0)
+        await webdavEnsureDir(wd, file.relativePath.slice(0, slash), job, controller.signal)
+      await webdavPutFile(wd, file.relativePath, file.filePath, file.sizeBytes, controller.signal)
+    }
+    if (controller.signal.aborted || job.status === 'paused' || job.finishedAt) {
+      if (job.abortController === controller) {
+        job.fileBusy = false
+        job.abortController = null
+      }
+      return
+    }
+    upsertCloudFileRecord(job.source, file)
+    job.fileBusy = false
+    job.abortController = null
+    job.fileIndex++
+    job.dayProcessed++
+    job.updatedAt = Date.now()
+    if (job.fileIndex >= job.files.length) {
+      completeCloudUploadDay(job)
+      return
+    }
+    void processNextCloudFile(job)
+  }
+  catch (err) {
+    if (job.abortController === controller) {
+      job.fileBusy = false
+      job.abortController = null
+    }
+    if (controller.signal.aborted || job.status === 'paused' || err?.name === 'AbortError')
+      return
+    failCloudUploadJob(job, err instanceof RelayError ? err.message : (err?.message || 'Upload failed'))
+  }
+}
+
+function continueCloudUploadJob(job) {
+  if (job.finishedAt || job.status !== 'running')
+    return
+  if (job.index >= job.dates.length) {
+    finishCloudUploadJob(job)
+    return
+  }
+  void startCloudUploadDay(job, job.dates[job.index])
+}
+
+async function resumeCloudUploadJob(job) {
+  for (let i = 0; i < 10 && job.fileBusy; i++)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  if (job.finishedAt || job.status !== 'running')
+    return
+  if (job.files.length > 0 && job.fileIndex < job.files.length) {
+    void processNextCloudFile(job)
+    return
+  }
+  if (job.dayPreparing)
+    return
+  if (!job.activeDate)
+    continueCloudUploadJob(job)
+}
+
+function controlCloudUploadJob(rawSource, rawYear, action, rawToday) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  if (!Number.isInteger(year) || year < 2000 || year > 2100)
+    throw new RelayError(400, 'Invalid year')
+  if (action !== 'start' && action !== 'pause' && action !== 'resume')
+    throw new RelayError(400, 'Invalid action')
+  const key = cameraJobKey(source, year)
+  if (action === 'start') {
+    const streams = readStoredConfig()?.streams || []
+    const streamIndex = streams.findIndex(stream => stream.source === source)
+    if (streamIndex < 0)
+      throw new RelayError(404, 'Stream not found in config')
+    getWebdavConfig()
+    const existing = cloudUploadJobs.get(key)
+    if (existing && (existing.status === 'running' || existing.status === 'paused'))
+      return publicCloudUploadJob(existing)
+    const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
+      ? rawToday
+      : formatUtcDateKey(new Date())
+    const dates = buildCameraScanDates(year, today)
+    const job = {
+      key,
+      source,
+      year,
+      cameraNumber: streamIndex + 1,
+      status: 'running',
+      phase: 'idle',
+      percent: 0,
+      activeDate: null,
+      dayTotal: 0,
+      dayIndex: 0,
+      dayProcessed: 0,
+      dayFailed: 0,
+      processedDays: 0,
+      totalDays: dates.length,
+      emptyStreak: 0,
+      dates,
+      index: 0,
+      files: [],
+      fileIndex: 0,
+      fileBusy: false,
+      dayPreparing: false,
+      abortController: null,
+      ensuredDirs: new Set(),
+      message: `Preparing cloud upload for ${year}…`,
+      lastProgressMessage: '',
+      error: null,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      finishedAt: null,
+      stoppedEarly: false,
+    }
+    job.lastProgressMessage = job.message
+    cloudUploadJobs.set(key, job)
+    continueCloudUploadJob(job)
+    return publicCloudUploadJob(job)
+  }
+  const job = cloudUploadJobs.get(key)
+  if (!job)
+    throw new RelayError(404, 'No cloud upload job')
+  if (action === 'pause') {
+    if (job.status !== 'running')
+      return publicCloudUploadJob(job)
+    job.status = 'paused'
+    job.updatedAt = Date.now()
+    if (job.abortController)
+      job.abortController.abort()
+    const progress = job.dayTotal > 0
+      ? `${job.activeDate || ''} · ${Math.max(1, job.dayIndex)}/${job.dayTotal} · uploading`
+      : `${job.activeDate || ''} · paused`
+    job.message = `Paused — ${progress}`
+    return publicCloudUploadJob(job)
+  }
+  if (job.status !== 'paused')
+    return publicCloudUploadJob(job)
+  job.status = 'running'
+  job.updatedAt = Date.now()
+  job.message = job.lastProgressMessage || `Resuming cloud upload…`
+  void resumeCloudUploadJob(job)
+  return publicCloudUploadJob(job)
+}
 function archiveJobKey(source, date) {
   return `${source}\u0000${date}`
 }
@@ -3470,6 +4230,21 @@ async function getCalendarSummary(rawSource, query = {}) {
     }
   }
   if (target === 'cloud') {
+    const localFrom = new Date(from - offsetMs)
+    const localTo = new Date(to - 1 - offsetMs)
+    const startKey = formatUtcDateKey(localFrom)
+    const endKey = formatUtcDateKey(localTo)
+    const year = localFrom.getUTCFullYear()
+    const cloudRows = source ? readCloudDayCounts(source, startKey, endKey) : []
+    const cloudDays = cloudRows.map(row => ({
+      date: row.date,
+      clipCount: row.count,
+      durationMs: 0,
+      maxVideo: null,
+      maxAudio: null,
+    }))
+    const totalClips = cloudRows.reduce((sum, row) => sum + row.count, 0)
+    const job = getCloudUploadJob(source, year)
     return {
       source,
       from,
@@ -3478,8 +4253,9 @@ async function getCalendarSummary(rawSource, query = {}) {
       now,
       target,
       retentionDays: 36500,
-      totalClips: 0,
-      days: [],
+      totalClips,
+      days: cloudDays,
+      uploadJob: job ? publicCloudUploadJob(job) : null,
     }
   }
   const days = new Map()
@@ -3977,6 +4753,13 @@ export async function handleRelayRequest(req, res) {
     return true
   }
 
+  if (pathname === '/api/monitor/control' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, await setMonitorUserStopped(body?.source, body?.action))
+    return true
+  }
+
   if (pathname === '/api/activity' && method === 'POST') {
     const body = await readJsonBody(req)
     await monitorReady
@@ -4017,6 +4800,13 @@ export async function handleRelayRequest(req, res) {
     const body = await readJsonBody(req)
     await monitorReady
     sendJson(res, 200, { job: controlComputerDownloadJob(body?.source, body?.year, body?.action, body?.today) })
+    return true
+  }
+
+  if (pathname === '/api/archive/cloud/control' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, { job: controlCloudUploadJob(body?.source, body?.year, body?.action, body?.today) })
     return true
   }
 

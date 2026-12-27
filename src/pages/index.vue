@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
-import StreamSourceUrl from '~/components/StreamSourceUrl.vue'
 import { maskSourceUrl } from '~/utils/source-url'
 
 defineOptions({
@@ -195,21 +194,16 @@ onBeforeUnmount(() => {
               </template>
             </div>
 
-            <div class="flex flex-wrap items-start gap-2 p-3 text-sm">
+            <div class="flex flex-wrap items-start gap-2 px-3 py-2 text-sm">
               <span class="mt-0.5 w-9 shrink-0 text-xs text-gray-500 leading-4 font-mono dark:text-gray-400">{{ formatStreamNumber(index) }}</span>
               <span class="min-w-0 flex-1">
                 <span class="flex items-center gap-1.5">
                   <span class="i-carbon-camera block shrink-0 text-sm" aria-hidden="true" />
-                  <span v-if="item.title" class="block truncate text-sm font-medium leading-5" :data-tooltip="item.title">{{ item.title }}</span>
-                </span>
-                <span
-                  class="mt-0.5 block truncate text-[10px] text-gray-400 leading-tight font-mono dark:text-gray-500"
-                  :data-tooltip="item.source ? maskSourceUrl(item.source) : undefined"
-                >
-                  <StreamSourceUrl v-if="item.source" :source="item.source" />
-                  <template v-else>
-                    — no source —
-                  </template>
+                  <span
+                    v-if="item.title"
+                    class="block truncate text-sm font-medium leading-5"
+                    :data-tooltip="item.source ? maskSourceUrl(item.source) : item.title"
+                  >{{ item.title }}</span>
                 </span>
               </span>
               <span
@@ -225,7 +219,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="index === current && (stream || loading)"
                 type="button"
-                class="shrink-0 cursor-pointer bg-red-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-red-700"
+                class="shrink-0 cursor-pointer bg-red-600 px-2 py-0.5 text-[11px] text-white font-medium leading-tight hover:bg-red-700"
                 aria-label="Stop"
                 data-tooltip="Stop"
                 @click="stopPlayback"
@@ -235,7 +229,7 @@ onBeforeUnmount(() => {
               <button
                 v-else-if="index === current"
                 type="button"
-                class="shrink-0 cursor-pointer bg-teal-600 px-2.5 py-1 text-xs text-white font-medium hover:bg-teal-700"
+                class="shrink-0 cursor-pointer bg-teal-600 px-2 py-0.5 text-[11px] text-white font-medium leading-tight hover:bg-teal-700"
                 aria-label="Play"
                 data-tooltip="Play"
                 @click="playCurrent"
@@ -247,7 +241,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <ActivityTimeline v-if="currentStream" :source="currentStream.source" />
+      <ActivityTimeline v-if="currentStream" :source="currentStream.source" :camera-number="current + 1" />
       <HistoryTimeline />
     </template>
 

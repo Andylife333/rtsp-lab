@@ -5,6 +5,7 @@ defineOptions({
 
 const props = defineProps<{
   source: string
+  cameraNumber?: number
 }>()
 
 const DEFAULT_PX_PER_MINUTE = 2
@@ -43,6 +44,8 @@ const selectedClip = ref<ClipInterval | null>(null)
 const transcodeSelectedClip = ref(false)
 const clipVideoEl = ref<HTMLVideoElement | null>(null)
 const monitorStatus = ref<'inactive' | 'connecting' | 'running' | 'paused' | 'error'>('inactive')
+const monitorStopped = ref(false)
+const monitorBusy = ref(false)
 const audioStatus = ref<'inactive' | 'connecting' | 'running' | 'error' | 'none' | 'disabled'>('inactive')
 const monitorError = ref('')
 const serverOffset = ref(0)
@@ -90,11 +93,15 @@ function toMinuteMap(list: Array<[number, number]>) {
 const videoByMinute = computed(() => toMinuteMap(points.value))
 const audioByMinute = computed(() => toMinuteMap(audioPoints.value))
 
+const cameraLabel = computed(() => props.cameraNumber ? `Camera #${String(props.cameraNumber).padStart(3, '0')}` : '')
+const activityTitle = computed(() => cameraLabel.value ? `Activity timeline · ${cameraLabel.value}` : 'Activity timeline')
+const monitorAction = computed<'start' | 'stop'>(() => (monitorStopped.value || monitorStatus.value === 'inactive' ? 'start' : 'stop'))
+
 const statusLabel = computed(() => {
   switch (monitorStatus.value) {
     case 'running': return 'Monitoring'
     case 'connecting': return 'Connecting…'
-    case 'paused': return 'Paused while viewing'
+    case 'paused': return monitorStopped.value ? 'Stopped' : 'Paused while viewing'
     case 'error': return 'Monitor offline'
     default: return 'Not monitored'
   }
@@ -104,7 +111,7 @@ const statusDotClass = computed(() => {
   switch (monitorStatus.value) {
     case 'running': return 'bg-teal-500'
     case 'connecting': return 'bg-amber-400 animate-pulse'
-    case 'paused': return 'bg-amber-400'
+    case 'paused': return monitorStopped.value ? 'bg-gray-400' : 'bg-amber-400'
     case 'error': return 'bg-red-500'
     default: return 'bg-gray-400'
   }
@@ -649,6 +656,7 @@ async function fetchActivity() {
     clips.value = []
     selectedClip.value = null
     monitorStatus.value = 'inactive'
+    monitorStopped.value = false
     audioStatus.value = 'inactive'
     monitorError.value = ''
     draw()
@@ -675,9 +683,10 @@ async function fetchActivity() {
       return
     if (typeof data?.now === 'number')
       serverOffset.value = data.now - Date.now()
-    points.value = Array.isArray(data?.points) ? data.points : []
-    audioPoints.value = Array.isArray(data?.audio) ? data.audio : []
     monitorStatus.value = data?.status || 'inactive'
+    monitorStopped.value = data?.userStopped === true
+    points.value = monitorStopped.value || !Array.isArray(data?.points) ? [] : data.points
+    audioPoints.value = monitorStopped.value || !Array.isArray(data?.audio) ? [] : data.audio
     audioStatus.value = data?.audioStatus || 'inactive'
     monitorError.value = data?.error || ''
   }
@@ -692,6 +701,42 @@ async function fetchActivity() {
     scrollToNow()
   updateScrollMetrics()
   await clipsPromise
+}
+
+async function toggleMonitor() {
+  if (monitorBusy.value)
+    return
+  const source = props.source.trim()
+  if (!source)
+    return
+  monitorBusy.value = true
+  monitorError.value = ''
+  try {
+    const res = await fetch('/api/monitor/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, action: monitorAction.value }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (typeof data?.userStopped === 'boolean')
+      monitorStopped.value = data.userStopped
+    if (data?.status)
+      monitorStatus.value = data.status
+    if (monitorStopped.value) {
+      points.value = []
+      audioPoints.value = []
+      draw()
+    }
+    await fetchActivity()
+  }
+  catch (e) {
+    monitorError.value = e instanceof Error ? e.message : 'Failed to update monitor'
+  }
+  finally {
+    monitorBusy.value = false
+  }
 }
 
 watch(() => props.source, () => {
@@ -776,8 +821,12 @@ onBeforeUnmount(() => {
   <div ref="wrapperEl" class="relative mt-3 border border-gray-200 p-3 text-xs dark:border-gray-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-sm font-medium">Activity timeline</span>
-        <span class="bg-teal-600/15 px-2 py-0.5 text-teal-700 font-medium font-mono dark:text-teal-300" aria-label="Date and current time">{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
+        <span class="text-sm font-medium">{{ activityTitle }}</span>
+        <span
+          class="px-2 py-0.5 font-medium font-mono"
+          :class="monitorStopped ? 'bg-gray-500/15 text-gray-500 dark:text-gray-400' : 'bg-teal-600/15 text-teal-700 dark:text-teal-300'"
+          aria-label="Date and current time"
+        >{{ timelineDateLabel }} {{ currentTimeLabel }}</span>
         <span
           class="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
           :data-tooltip="monitorError || statusLabel"
@@ -785,6 +834,16 @@ onBeforeUnmount(() => {
           <span class="h-1.5 w-1.5 shrink-0" :class="statusDotClass" />
           {{ statusLabel }}
         </span>
+        <button
+          type="button"
+          class="h-5 inline-flex shrink-0 cursor-pointer items-center border px-2 text-[11px] leading-none disabled:cursor-not-allowed disabled:opacity-40"
+          :class="monitorAction === 'start' ? 'border-teal-600/50 text-teal-700 hover:bg-teal-600/10 dark:text-teal-300' : 'border-red-500/50 text-red-600 hover:bg-red-500/10 dark:text-red-400'"
+          :disabled="monitorBusy"
+          :data-tooltip="monitorAction === 'start' ? 'Start monitoring' : 'Stop monitoring'"
+          @click="toggleMonitor"
+        >
+          {{ monitorAction === 'start' ? 'Start' : 'Stop' }}
+        </button>
       </div>
 
       <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">

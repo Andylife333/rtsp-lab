@@ -4,6 +4,26 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.28.0] - 2026-12-27
+
+### Added
+
+- **Cloud upload to WebDAV**: the Cloud tab now has an **Upload** button (violet) that uploads missing local recordings day by day from today backwards until 14 days without local recordings. Stop/Continue pause and resume the upload (violet style). Files are stored under `remotePath/recordings/camera_001/YYYY-MM-DD/HH-MM-SS_NNNN/{meta.json, thumb.jpg, video.mp4}`.
+- **Cloud file checks and tracking**: before uploading, each file is checked via WebDAV `HEAD`/`PROPFIND`; matching-size files are skipped, missing or size-mismatched files are re-uploaded (folders created with `MKCOL`, file streamed with `PUT`). Successful/skipped files are recorded in SQLite table `cloud_files`; the Cloud calendar shows purple shades by the number of uploaded `video.mp4` files per day and updates live.
+- **Activity monitor control**: Activity timeline title now shows `Activity timeline · Camera #NNN`; a functional **Stop/Start** button appears next to the status. When stopped, the date/time badge turns gray, video/audio levels are not drawn, and no activity points are written to SQLite for that camera; Start resumes monitoring.
+- **Camera scan summary**: when the Camera tab scan is done, the caption shows `Jobs done · N recordings · <first date> – <last date>`.
+
+### Changed
+
+- Stream row under the slider is more compact (smaller **Play/Stop** buttons and padding); the RTSP URL line was removed and moved to the title tooltip with the password masked.
+- **Continue** button uses the active tab colour (blue on Computer, violet on Cloud).
+- WebDAV client now serializes all requests through one queue, closes each connection (`Connection: close`, `agent: false`), checks remote file presence before creating directories and retries transient network errors (`socket hang up`, `ECONNRESET`, timeouts).
+
+### Fixed
+
+- Cloud uploads now go to `/recordings/camera_001/...` instead of `/camera_001/...`; stale test files from the old path were removed.
+- `Upload failed: socket hang up` on WebDAV servers limited to one connection.
+
 ## [1.27.0] - 2026-12-27
 
 ### Added
@@ -613,6 +633,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.28.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.28.0
 [1.27.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.27.0
 [1.26.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.26.0
 [1.25.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.25.1
