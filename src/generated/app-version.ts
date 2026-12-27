@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.2'
+export const APP_VERSION = '1.29.3'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.3',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Prod hang during Computer downloads / Events not loading: /api/calendar polling no longer piles up overlapping archive scans. The server deduplicates in-flight scanArchiveVideos() requests for the same source/range, the frontend skips a new calendar poll while the same key is still loading, job-status polling is guarded, and skipped files no longer invalidate the archive scan cache on every item. This keeps Stop and Events responsive while long transcoding jobs run.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.2',
     date: '2026-12-28',

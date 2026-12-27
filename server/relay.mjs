@@ -154,6 +154,7 @@ const archiveQueue = []
 let archiveActiveJob = null
 /** @type {Map<string, { at: number, videos: any[] }>} */
 const archiveScanCache = new Map()
+const archiveScanInflight = new Map()
 const ARCHIVE_SCAN_CACHE_TTL_MS = 5000
 const ARCHIVE_QUEUE_LIMIT = 20
 const cameraListJobs = new Map()
@@ -2111,6 +2112,23 @@ async function scanArchiveVideos(rawSource = '', from = null, to = null, dateKey
   const cached = archiveScanCache.get(cacheKey)
   if (cached && Date.now() - cached.at < ARCHIVE_SCAN_CACHE_TTL_MS)
     return cached.videos.slice()
+  const inflight = archiveScanInflight.get(cacheKey)
+  if (inflight)
+    return (await inflight).slice()
+  const promise = scanArchiveVideosUncached(rawSource, from, to, dateKey)
+  archiveScanInflight.set(cacheKey, promise)
+  try {
+    return (await promise).slice()
+  }
+  finally {
+    if (archiveScanInflight.get(cacheKey) === promise)
+      archiveScanInflight.delete(cacheKey)
+  }
+}
+
+async function scanArchiveVideosUncached(rawSource = '', from = null, to = null, dateKey = null) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const cacheKey = `${source}|${Number.isFinite(from) ? from : ''}|${Number.isFinite(to) ? to : ''}|${dateKey || ''}`
 
   const cameraMap = new Map()
   for (const camera of resolveArchiveCameras(source))
@@ -2934,7 +2952,7 @@ function updateComputerDownloadProgress(job, data) {
   updateComputerDayPercent(job)
   if (job.status !== 'paused')
     computerDownloadMessage(job)
-  if (phase === 'item-done')
+  if (phase === 'item-done' && data.skipped !== true && !data.error)
     invalidateArchiveCache()
 }
 

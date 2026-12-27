@@ -172,6 +172,8 @@ let eventsTimer: ReturnType<typeof setInterval> | null = null
 let cameraStatusTimer: ReturnType<typeof setInterval> | null = null
 let jobsStatusTimer: ReturnType<typeof setInterval> | null = null
 let calendarCacheSaveTimer: ReturnType<typeof setTimeout> | null = null
+const calendarFetchInFlight = new Set<string>()
+let jobsStatusFetching = false
 let calendarResizeObserver: ResizeObserver | null = null
 
 function pad2(value: number) {
@@ -678,10 +680,13 @@ function onDocumentClick(event: MouseEvent) {
 }
 
 async function fetchCalendar() {
-  const my = ++calendarRequest
   const source = filterSource.value
   const year = selectedYear.value
   const requestKey = calendarCacheKey(source, year, archiveTarget.value)
+  if (calendarFetchInFlight.has(requestKey))
+    return
+  calendarFetchInFlight.add(requestKey)
+  const my = ++calendarRequest
   const from = new Date(year, 0, 1).getTime()
   const to = new Date(year + 1, 0, 1).getTime()
   const tzOffset = new Date(year, 6, 1).getTimezoneOffset()
@@ -739,9 +744,14 @@ async function fetchCalendar() {
     calendarLoaded.value = Object.keys(calendarDays.value).length > 0
     calendarError.value = e instanceof Error ? e.message : 'Request failed'
   }
+  finally {
+    calendarFetchInFlight.delete(requestKey)
+  }
 }
 
 async function fetchEvents(showLoading = false) {
+  if (!showLoading && eventsLoading.value)
+    return
   const my = ++eventsRequest
   const source = filterSource.value
   const from = selectedDayStart.value
@@ -797,9 +807,10 @@ function targetJobDot(target: string) {
 
 async function refreshJobsStatus() {
   const source = filterSource.value
-  if (!source)
+  if (!source || jobsStatusFetching)
     return
   const year = selectedYear.value
+  jobsStatusFetching = true
   try {
     const res = await fetch('/api/archive/jobs', {
       method: 'POST',
@@ -822,6 +833,9 @@ async function refreshJobsStatus() {
       cloudJob.value = nextCloud
   }
   catch {}
+  finally {
+    jobsStatusFetching = false
+  }
 }
 
 async function startCloudUpload() {

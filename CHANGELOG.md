@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.3] - 2026-12-28
+
+### Fixed
+
+- **Prod hang during Computer downloads / Events not loading**: `/api/calendar` polling no longer piles up overlapping archive scans. The server deduplicates in-flight `scanArchiveVideos()` requests for the same source/range, the frontend skips a new calendar poll while the same key is still loading, job-status polling is guarded, and skipped files no longer invalidate the archive scan cache on every item. This keeps Stop and Events responsive while long transcoding jobs run.
+
 ## [1.29.2] - 2026-12-28
 
 ### Added
@@ -668,6 +674,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.3
 [1.29.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.2
 [1.29.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.1
 [1.29.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.0
