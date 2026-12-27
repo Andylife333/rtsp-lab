@@ -12,9 +12,23 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.3'
+export const APP_VERSION = '1.29.4'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.4',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Manual start only: Camera scanning no longer starts automatically when opening the tab or fetching the calendar; it starts only after clicking the scan button. Calendar requests return stored SQLite values and existing job state.',
+          'Start from selected day: clicking a day in the calendar and then pressing Rescan (Camera), Download (Computer) or Upload (Cloud) starts the backwards pass from that selected date instead of today. The 14-empty-days stop rule still applies from that date backwards.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.3',
     date: '2026-12-28',

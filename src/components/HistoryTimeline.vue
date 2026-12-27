@@ -847,7 +847,7 @@ async function startCloudUpload() {
     const res = await fetch('/api/archive/cloud/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, year, action: 'start', today: todayKey.value }),
+      body: JSON.stringify({ source, year, action: 'start', today: selectedDateKey.value }),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok)
@@ -899,7 +899,7 @@ async function rescanCamera() {
     const res = await fetch('/api/archive/camera/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, year, action: 'rescan', today: todayKey.value }),
+      body: JSON.stringify({ source, year, action: 'rescan', today: selectedDateKey.value }),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok)
@@ -926,7 +926,7 @@ async function startComputerDownload() {
     const res = await fetch('/api/archive/computer/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, year, action: 'start', today: todayKey.value }),
+      body: JSON.stringify({ source, year, action: 'start', today: selectedDateKey.value }),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok)

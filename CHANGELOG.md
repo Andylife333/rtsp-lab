@@ -4,6 +4,13 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.4] - 2026-12-28
+
+### Changed
+
+- **Manual start only**: Camera scanning no longer starts automatically when opening the tab or fetching the calendar; it starts only after clicking the scan button. Calendar requests return stored SQLite values and existing job state.
+- **Start from selected day**: clicking a day in the calendar and then pressing **Rescan** (Camera), **Download** (Computer) or **Upload** (Cloud) starts the backwards pass from that selected date instead of today. The 14-empty-days stop rule still applies from that date backwards.
+
 ## [1.29.3] - 2026-12-28
 
 ### Fixed
@@ -674,6 +681,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.4
 [1.29.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.3
 [1.29.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.2
 [1.29.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.1

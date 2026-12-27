@@ -2749,11 +2749,11 @@ function ensureCameraScanJob(rawSource, year, startKey, endKey, todayKey, forceA
   return job
 }
 
-function getCameraCalendarState(rawSource, startKey, endKey, year, todayKey) {
+function getCameraCalendarState(rawSource, startKey, endKey, year) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   if (!source)
     throw new RelayError(400, 'Select a stream first')
-  const job = ensureCameraScanJob(source, year, startKey, endKey, todayKey)
+  const job = cameraListJobs.get(cameraJobKey(source, year)) || null
   const rows = readCameraDayRows(source, startKey, endKey)
   const cameraDays = []
   let totalClips = 0
@@ -4328,8 +4328,7 @@ async function getCalendarSummary(rawSource, query = {}) {
     const startKey = formatUtcDateKey(localFrom)
     const endKey = formatUtcDateKey(localTo)
     const year = localFrom.getUTCFullYear()
-    const todayKey = formatUtcDateKey(new Date(now - offsetMs))
-    const state = getCameraCalendarState(source, startKey, endKey, year, todayKey)
+    const state = getCameraCalendarState(source, startKey, endKey, year)
     const cameraJob = state.job ? publicCameraListJob(state.job) : null
     const pending = Boolean(state.job && (state.job.status === 'running' || state.job.status === 'paused'))
     return {
