@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.0'
+export const APP_VERSION = '1.29.1'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.1',
+    date: '2026-12-27',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Browser page title now shows Rtsp-lab v<version> (taken from APP_VERSION) instead of rtsp-lab.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.0',
     date: '2026-12-27',

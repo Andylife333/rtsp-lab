@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { APP_VERSION } from '~/generated/app-version'
+
 // https://github.com/vueuse/head
 // you can use this to manipulate the document head in any components,
 // they will be rendered correctly in the html results with vite-ssg
 useHead({
-  title: 'rtsp-lab',
+  title: `Rtsp-lab v${APP_VERSION}`,
   meta: [
     {
       name: 'description',
