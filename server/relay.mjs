@@ -3579,6 +3579,22 @@ function publicCloudUploadJob(job) {
   }
 }
 
+function getArchiveJobsStatus(rawSource, rawYear) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source || !Number.isInteger(year))
+    return { camera: null, computer: null, cloud: null }
+  const key = cameraJobKey(source, year)
+  const camera = cameraListJobs.get(key)
+  const computer = computerDownloadJobs.get(key)
+  const cloud = cloudUploadJobs.get(key)
+  return {
+    camera: camera ? publicCameraListJob(camera) : null,
+    computer: computer ? publicComputerDownloadJob(computer) : null,
+    cloud: cloud ? publicCloudUploadJob(cloud) : null,
+  }
+}
+
 function getCloudUploadJob(rawSource, rawYear) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const year = Number(rawYear)
@@ -5039,6 +5055,13 @@ export async function handleRelayRequest(req, res) {
     const body = await readJsonBody(req)
     await monitorReady
     sendJson(res, 200, { job: controlCloudUploadJob(body?.source, body?.year, body?.action, body?.today) })
+    return true
+  }
+
+  if (pathname === '/api/archive/jobs' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, getArchiveJobsStatus(body?.source, body?.year))
     return true
   }
 

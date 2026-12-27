@@ -12,9 +12,24 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.1'
+export const APP_VERSION = '1.29.2'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.2',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Instant tab switching with localStorage cache: calendar fill data is cached per stream/year/tab (hashed source key) in localStorage; switching Camera / Computer / Cloud immediately paints the cached cells and refreshes in the background instead of clearing to an empty grid.',
+          'Background job dots on tabs: running camera scan, computer download and cloud upload jobs are polled together via POST /api/archive/jobs; each tab shows a small sup dot in its accent colour while running and a dimmed dot while paused. Job states are preserved when switching tabs, and the three jobs can run independently in parallel.',
+          'Events loading preloader: when the selected day or stream changes, the Events block clears stale rows and shows an animated skeleton preloader (with … count) until the new day\'s recordings arrive.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.1',
     date: '2026-12-27',

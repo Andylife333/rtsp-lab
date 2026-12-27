@@ -92,6 +92,17 @@ interface CloudUploadJob {
   finishedAt: number | null
 }
 
+interface CalendarCacheEntry {
+  days: Record<string, CalendarDay>
+  totalClips: number
+  totalSizeBytes: number
+  retentionDays: number
+  loaded: boolean
+  updatedAt: number
+}
+
+const CALENDAR_CACHE_KEY = 'rtsp-lab-calendar-cache-v1'
+
 const CAL_CELL = 8
 const CAL_GAP = 2
 const CAL_WEEKDAY_WIDTH = 18
@@ -130,6 +141,7 @@ const calendarError = ref('')
 const calendarHover = ref<{ cell: CalendarCell, date: CalendarDay | null, x: number, y: number } | null>(null)
 const events = ref<ClipEvent[]>([])
 const eventsError = ref('')
+const eventsLoading = ref(false)
 const selectedEvent = ref<ClipEvent | null>(null)
 const transcodeSelectedEvent = ref(false)
 const eventVideoEl = ref<HTMLVideoElement | null>(null)
@@ -158,6 +170,8 @@ let eventsRequest = 0
 let calendarTimer: ReturnType<typeof setInterval> | null = null
 let eventsTimer: ReturnType<typeof setInterval> | null = null
 let cameraStatusTimer: ReturnType<typeof setInterval> | null = null
+let jobsStatusTimer: ReturnType<typeof setInterval> | null = null
+let calendarCacheSaveTimer: ReturnType<typeof setTimeout> | null = null
 let calendarResizeObserver: ResizeObserver | null = null
 
 function pad2(value: number) {
@@ -204,6 +218,75 @@ function formatTooltipDate(key: string) {
 function formatShortDate(key: string) {
   const d = new Date(dateKeyToMs(key))
   return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`
+}
+
+function stableSourceHash(value: string) {
+  let hash = 5381
+  for (let i = 0; i < value.length; i++)
+    hash = ((hash * 33) ^ value.charCodeAt(i)) >>> 0
+  return hash.toString(36)
+}
+
+function calendarCacheKey(source: string, year: number, target: string) {
+  return `${stableSourceHash(source)}:${year}:${target}`
+}
+
+function readCalendarCache() {
+  if (typeof localStorage === 'undefined')
+    return {}
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CALENDAR_CACHE_KEY) || '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, CalendarCacheEntry> : {}
+  }
+  catch {
+    return {}
+  }
+}
+
+let calendarCache = readCalendarCache()
+
+function persistCalendarCache() {
+  if (typeof localStorage === 'undefined')
+    return
+  try {
+    const entries = Object.entries(calendarCache)
+      .sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0))
+      .slice(0, 18)
+    calendarCache = Object.fromEntries(entries)
+    localStorage.setItem(CALENDAR_CACHE_KEY, JSON.stringify(calendarCache))
+  }
+  catch {}
+}
+
+function scheduleCalendarCachePersist() {
+  if (calendarCacheSaveTimer)
+    clearTimeout(calendarCacheSaveTimer)
+  calendarCacheSaveTimer = setTimeout(() => {
+    calendarCacheSaveTimer = null
+    persistCalendarCache()
+  }, 300)
+}
+
+function saveCalendarCache(key: string, entry: CalendarCacheEntry) {
+  calendarCache[key] = entry
+  scheduleCalendarCachePersist()
+}
+
+function applyCalendarCache(key: string) {
+  const entry = calendarCache[key]
+  if (entry?.days && typeof entry.days === 'object') {
+    calendarDays.value = { ...entry.days }
+    calendarRetentionDays.value = Number(entry.retentionDays) || 30
+    calendarTotalClips.value = Number(entry.totalClips) || 0
+    calendarTotalSizeBytes.value = Number(entry.totalSizeBytes) || 0
+    calendarLoaded.value = entry.loaded === true
+    return
+  }
+  calendarDays.value = {}
+  calendarRetentionDays.value = 30
+  calendarTotalClips.value = 0
+  calendarTotalSizeBytes.value = 0
+  calendarLoaded.value = false
 }
 
 function formatDurationCompact(ms: number) {
@@ -598,6 +681,7 @@ async function fetchCalendar() {
   const my = ++calendarRequest
   const source = filterSource.value
   const year = selectedYear.value
+  const requestKey = calendarCacheKey(source, year, archiveTarget.value)
   const from = new Date(year, 0, 1).getTime()
   const to = new Date(year + 1, 0, 1).getTime()
   const tzOffset = new Date(year, 6, 1).getTimezoneOffset()
@@ -637,23 +721,36 @@ async function fetchCalendar() {
     calendarRetentionDays.value = Number(data?.retentionDays) || 30
     calendarTotalClips.value = Number(data?.totalClips) || 0
     calendarTotalSizeBytes.value = Number(data?.totalSizeBytes) || 0
-    calendarLoaded.value = data?.pending !== true && data?.cameraJob?.status !== 'error'
+    const loaded = data?.pending !== true && data?.cameraJob?.status !== 'error'
+    calendarLoaded.value = loaded
     calendarError.value = ''
+    saveCalendarCache(requestKey, {
+      days: map,
+      totalClips: calendarTotalClips.value,
+      totalSizeBytes: calendarTotalSizeBytes.value,
+      retentionDays: calendarRetentionDays.value,
+      loaded,
+      updatedAt: Date.now(),
+    })
   }
   catch (e) {
     if (my !== calendarRequest)
       return
-    calendarLoaded.value = false
+    calendarLoaded.value = Object.keys(calendarDays.value).length > 0
     calendarError.value = e instanceof Error ? e.message : 'Request failed'
-    calendarDays.value = {}
   }
 }
 
-async function fetchEvents() {
+async function fetchEvents(showLoading = false) {
   const my = ++eventsRequest
   const source = filterSource.value
   const from = selectedDayStart.value
   const to = selectedDayEnd.value
+  if (showLoading) {
+    eventsLoading.value = true
+    eventsError.value = ''
+    events.value = []
+  }
   try {
     const res = await fetch('/api/events', {
       method: 'POST',
@@ -669,12 +766,62 @@ async function fetchEvents() {
     if (JSON.stringify(nextEvents) !== JSON.stringify(events.value))
       events.value = nextEvents
     eventsError.value = ''
+    eventsLoading.value = false
   }
   catch (e) {
     if (my !== eventsRequest)
       return
     eventsError.value = e instanceof Error ? e.message : 'Failed to load events'
+    eventsLoading.value = false
   }
+}
+
+function targetJob(target: string) {
+  if (target === 'camera')
+    return cameraJob.value
+  if (target === 'computer')
+    return computerJob.value
+  if (target === 'cloud')
+    return cloudJob.value
+  return null
+}
+
+function targetJobDot(target: string) {
+  const job = targetJob(target)
+  if (job?.status === 'running')
+    return 'running'
+  if (job?.status === 'paused')
+    return 'paused'
+  return ''
+}
+
+async function refreshJobsStatus() {
+  const source = filterSource.value
+  if (!source)
+    return
+  const year = selectedYear.value
+  try {
+    const res = await fetch('/api/archive/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year }),
+    })
+    if (!res.ok)
+      return
+    const data = await res.json()
+    if (source !== filterSource.value || year !== selectedYear.value)
+      return
+    const nextCamera = data?.camera || null
+    if (JSON.stringify(nextCamera) !== JSON.stringify(cameraJob.value))
+      cameraJob.value = nextCamera
+    const nextComputer = data?.computer || null
+    if (JSON.stringify(nextComputer) !== JSON.stringify(computerJob.value))
+      computerJob.value = nextComputer
+    const nextCloud = data?.cloud || null
+    if (JSON.stringify(nextCloud) !== JSON.stringify(cloudJob.value))
+      cloudJob.value = nextCloud
+  }
+  catch {}
 }
 
 async function startCloudUpload() {
@@ -956,15 +1103,20 @@ watch(streamOptions, (options) => {
     filterKey.value = ''
 }, { immediate: true })
 
-watch([filterSource, selectedYear, archiveTarget], () => {
-  calendarDays.value = {}
+watch([filterSource, selectedYear], () => {
   calendarHover.value = null
   cameraJob.value = null
   computerJob.value = null
   cloudJob.value = null
-  calendarLoaded.value = false
-  calendarTotalClips.value = 0
-  calendarTotalSizeBytes.value = 0
+  applyCalendarCache(calendarCacheKey(filterSource.value, selectedYear.value, archiveTarget.value))
+  fetchCalendar()
+  void refreshJobsStatus()
+})
+
+watch(archiveTarget, () => {
+  calendarHover.value = null
+  calendarError.value = ''
+  applyCalendarCache(calendarCacheKey(filterSource.value, selectedYear.value, archiveTarget.value))
   fetchCalendar()
 })
 
@@ -976,13 +1128,15 @@ watch(cloudEnabled, (enabled) => {
 watch([filterSource, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
-  fetchEvents()
+  fetchEvents(true)
 })
 
 onMounted(() => {
   store.hydrate()
+  applyCalendarCache(calendarCacheKey(filterSource.value, selectedYear.value, archiveTarget.value))
   fetchCalendar()
-  fetchEvents()
+  fetchEvents(true)
+  void refreshJobsStatus()
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
   nextTick(() => {
@@ -1011,6 +1165,10 @@ onMounted(() => {
     if (activeJob?.status === 'running')
       void fetchCalendar()
   }, 500)
+  jobsStatusTimer = setInterval(() => {
+    if (!document.hidden && filterSource.value)
+      void refreshJobsStatus()
+  }, 1000)
   document.addEventListener('visibilitychange', onDocumentVisibilityChange)
 })
 
@@ -1019,6 +1177,7 @@ function onDocumentVisibilityChange() {
     return
   void fetchCalendar()
   void fetchEvents()
+  void refreshJobsStatus()
 }
 
 onBeforeUnmount(() => {
@@ -1032,6 +1191,13 @@ onBeforeUnmount(() => {
     clearInterval(eventsTimer)
   if (cameraStatusTimer)
     clearInterval(cameraStatusTimer)
+  if (jobsStatusTimer)
+    clearInterval(jobsStatusTimer)
+  if (calendarCacheSaveTimer) {
+    clearTimeout(calendarCacheSaveTimer)
+    calendarCacheSaveTimer = null
+  }
+  persistCalendarCache()
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
@@ -1127,7 +1293,20 @@ onBeforeUnmount(() => {
           >
             <PendantCameraIcon v-if="target.value === 'camera'" class="block text-xs" />
             <span v-else :class="target.icon" class="block text-xs" aria-hidden="true" />
-            {{ target.label }}
+            <span class="inline-flex items-center">
+              {{ target.label }}
+              <sup
+                v-if="targetJobDot(target.value)"
+                class="ml-0.5 inline-flex align-super leading-none"
+                :style="{ color: `rgb(${target.color})` }"
+                aria-hidden="true"
+              >
+                <span
+                  class="block h-1 w-1 rounded-full bg-current"
+                  :class="targetJobDot(target.value) === 'paused' ? 'opacity-40' : ''"
+                />
+              </sup>
+            </span>
           </button>
         </div>
       </div>
@@ -1285,10 +1464,20 @@ onBeforeUnmount(() => {
       <div>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <span class="text-sm font-medium">Events · {{ formatDateLong(selectedDateKey) }}</span>
-          <span class="text-gray-500 dark:text-gray-400">{{ events.length }}</span>
+          <span class="text-gray-500 dark:text-gray-400">{{ eventsLoading ? '…' : events.length }}</span>
         </div>
 
-        <p v-if="eventsError" class="mt-3 text-red-600 dark:text-red-400">
+        <div v-if="eventsLoading" class="mt-3 space-y-3" aria-busy="true" aria-label="Loading events">
+          <div v-for="placeholder in 2" :key="placeholder" class="flex animate-pulse gap-3">
+            <div class="h-14 w-24 shrink-0 bg-gray-500/15" />
+            <div class="min-w-0 flex-1 pt-1">
+              <div class="h-2.5 max-w-full w-40 bg-gray-500/15" />
+              <div class="mt-2 h-2 w-24 bg-gray-500/10" />
+            </div>
+          </div>
+        </div>
+
+        <p v-else-if="eventsError" class="mt-3 text-red-600 dark:text-red-400">
           {{ eventsError }}
         </p>
         <p v-else-if="!events.length" class="mt-3 text-gray-500 dark:text-gray-400">

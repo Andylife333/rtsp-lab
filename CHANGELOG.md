@@ -4,6 +4,14 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.2] - 2026-12-28
+
+### Added
+
+- **Instant tab switching with localStorage cache**: calendar fill data is cached per stream/year/tab (hashed source key) in `localStorage`; switching Camera / Computer / Cloud immediately paints the cached cells and refreshes in the background instead of clearing to an empty grid.
+- **Background job dots on tabs**: running camera scan, computer download and cloud upload jobs are polled together via `POST /api/archive/jobs`; each tab shows a small `sup` dot in its accent colour while running and a dimmed dot while paused. Job states are preserved when switching tabs, and the three jobs can run independently in parallel.
+- **Events loading preloader**: when the selected day or stream changes, the Events block clears stale rows and shows an animated skeleton preloader (with `…` count) until the new day's recordings arrive.
+
 ## [1.29.1] - 2026-12-27
 
 ### Changed
@@ -660,6 +668,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.2
 [1.29.1]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.1
 [1.29.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.0
 [1.28.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.28.0
