@@ -1227,9 +1227,26 @@ function initSchema() {
       date TEXT NOT NULL,
       count INTEGER NOT NULL DEFAULT 0,
       duration_ms INTEGER NOT NULL DEFAULT 0,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (source_id, date)
     ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS camera_recordings (
+      source_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      time_key TEXT NOT NULL,
+      begin_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      started_at INTEGER NOT NULL DEFAULT 0,
+      ended_at INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      file_name TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (source_id, date, time_key)
+    ) WITHOUT ROWID;
+
+    CREATE INDEX IF NOT EXISTS idx_camera_recordings_source_date ON camera_recordings(source_id, date);
 
     CREATE TABLE IF NOT EXISTS cloud_files (
       source_id TEXT NOT NULL,
@@ -1278,6 +1295,20 @@ function initSchema() {
   const clipColumns = db.prepare('PRAGMA table_info(clips)').all().map(row => row.name)
   if (!clipColumns.includes('thumb_path'))
     db.exec('ALTER TABLE clips ADD COLUMN thumb_path TEXT')
+  const cameraDayColumns = db.prepare('PRAGMA table_info(camera_days)').all().map(row => row.name)
+  if (!cameraDayColumns.includes('size_bytes'))
+    db.exec('ALTER TABLE camera_days ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0')
+  try {
+    db.exec(`
+      UPDATE camera_days
+      SET updated_at = 0
+      WHERE count > 0 AND NOT EXISTS (
+        SELECT 1 FROM camera_recordings cr
+        WHERE cr.source_id = camera_days.source_id AND cr.date = camera_days.date
+      )
+    `)
+  }
+  catch {}
 }
 
 function prepareDbStatements() {
@@ -1295,13 +1326,14 @@ function prepareDbStatements() {
     deleteSource: db.prepare('DELETE FROM sources WHERE id = ?'),
     deleteSourceActivity: db.prepare('DELETE FROM activity WHERE source_id = ?'),
     deleteSourceEvents: db.prepare('DELETE FROM events WHERE source_id = ?'),
-    selectCameraDays: db.prepare('SELECT date, count, duration_ms, updated_at FROM camera_days WHERE source_id = ? AND date >= ? AND date <= ? ORDER BY date'),
+    selectCameraDays: db.prepare('SELECT date, count, duration_ms, size_bytes, updated_at FROM camera_days WHERE source_id = ? AND date >= ? AND date <= ? ORDER BY date'),
     upsertCameraDay: db.prepare(`
-      INSERT INTO camera_days (source_id, date, count, duration_ms, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO camera_days (source_id, date, count, duration_ms, size_bytes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(source_id, date) DO UPDATE SET
         count = excluded.count,
         duration_ms = excluded.duration_ms,
+        size_bytes = excluded.size_bytes,
         updated_at = excluded.updated_at
     `),
     selectCloudDays: db.prepare(`
@@ -1310,6 +1342,34 @@ function prepareDbStatements() {
       WHERE source_id = ? AND date >= ? AND date <= ? AND file_name = 'video.mp4'
       GROUP BY date
       ORDER BY date
+    `),
+    selectCloudSize: db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM cloud_files WHERE source_id = ? AND date >= ? AND date <= ?'),
+    selectCloudVideosByDate: db.prepare(`
+      SELECT date, recording, size_bytes
+      FROM cloud_files
+      WHERE source_id = ? AND date = ? AND file_name = 'video.mp4'
+      ORDER BY recording
+    `),
+    selectCloudFilesRange: db.prepare('SELECT relative_path, date, recording FROM cloud_files WHERE source_id = ? AND date >= ? AND date <= ?'),
+    deleteCloudFilesRange: db.prepare('DELETE FROM cloud_files WHERE source_id = ? AND date >= ? AND date <= ?'),
+    deleteCameraRecordingsForDay: db.prepare('DELETE FROM camera_recordings WHERE source_id = ? AND date = ?'),
+    insertCameraRecording: db.prepare(`
+      INSERT INTO camera_recordings (source_id, date, time_key, begin_time, end_time, started_at, ended_at, duration_ms, size_bytes, file_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(source_id, date, time_key) DO UPDATE SET
+        begin_time = excluded.begin_time,
+        end_time = excluded.end_time,
+        started_at = excluded.started_at,
+        ended_at = excluded.ended_at,
+        duration_ms = excluded.duration_ms,
+        size_bytes = excluded.size_bytes,
+        file_name = excluded.file_name
+    `),
+    selectCameraRecordingsByDate: db.prepare(`
+      SELECT date, time_key, begin_time, end_time, started_at, ended_at, duration_ms, size_bytes, file_name
+      FROM camera_recordings
+      WHERE source_id = ? AND date = ?
+      ORDER BY started_at
     `),
     upsertCloudFile: db.prepare(`
       INSERT INTO cloud_files (source_id, date, recording, file_name, relative_path, size_bytes, uploaded_at)
@@ -1819,22 +1879,6 @@ function getMonitorActivity(rawSource, query = {}) {
       audio: [],
     }
   }
-  if (monitor?.userStopped) {
-    const audioStatus = !monitor.audioEnabled ? 'disabled' : monitor.hasAudio === false ? 'none' : monitor.status
-    return {
-      source,
-      status: monitor.status,
-      userStopped: true,
-      error: monitor.error || undefined,
-      audioStatus,
-      bucket: bucketSeconds,
-      from,
-      to,
-      now,
-      points: [],
-      audio: [],
-    }
-  }
   flushActivity()
   let rows
   if (bucketSeconds) {
@@ -2255,6 +2299,7 @@ function readCameraDayRows(source, startKey, endKey) {
       map.set(row.date, {
         count: Number(row.count) || 0,
         durationMs: Number(row.duration_ms) || 0,
+        sizeBytes: Number(row.size_bytes) || 0,
         updatedAt: Number(row.updated_at) || 0,
       })
     }
@@ -2263,7 +2308,7 @@ function readCameraDayRows(source, startKey, endKey) {
   return map
 }
 
-function writeCameraDayRow(source, date, count, durationMs) {
+function writeCameraDayRow(source, date, count, durationMs, sizeBytes) {
   if (!dbStatements)
     return
   try {
@@ -2272,6 +2317,7 @@ function writeCameraDayRow(source, date, count, durationMs) {
       date,
       Math.max(0, Math.round(count)),
       Math.max(0, Math.round(durationMs)),
+      Math.max(0, Math.round(sizeBytes || 0)),
       Date.now(),
     )
   }
@@ -2280,6 +2326,8 @@ function writeCameraDayRow(source, date, count, durationMs) {
 
 function cameraDayFresh(row, dateKey, todayKey) {
   if (!row)
+    return false
+  if ((Number(row.count) || 0) > 0 && (Number(row.sizeBytes) || 0) <= 0)
     return false
   const age = Date.now() - row.updatedAt
   if (dateKey === todayKey)
@@ -2520,6 +2568,37 @@ function launchCameraDayProcess(job, dateKey) {
   armCameraDayTimeout(job)
 }
 
+function storeCameraRecordingsForDay(source, dateKey, result) {
+  if (!dbStatements)
+    return
+  try {
+    const sourceId = activityKey(source)
+    dbTransaction(() => {
+      dbStatements.deleteCameraRecordingsForDay.run(sourceId, dateKey)
+      for (const recording of result?.recordings || []) {
+        if (!recording || recording.date !== dateKey)
+          continue
+        const match = /(\d{2}:\d{2}:\d{2})/.exec(recording.beginTime || '')
+        if (!match)
+          continue
+        dbStatements.insertCameraRecording.run(
+          sourceId,
+          dateKey,
+          match[1],
+          recording.beginTime || '',
+          recording.endTime || '',
+          Math.round(Number(recording.startedAt) || 0),
+          Math.round(Number(recording.endedAt) || 0),
+          Math.max(0, Math.round(Number(recording.durationMs) || 0)),
+          Math.max(0, Math.round(Number(recording.sizeBytes) || 0)),
+          String(recording.fileName || ''),
+        )
+      }
+    })
+  }
+  catch {}
+}
+
 function completeCameraDayProcess(job, code, stderrMessage) {
   if (job.finishedAt)
     return
@@ -2538,8 +2617,10 @@ function completeCameraDayProcess(job, code, stderrMessage) {
   const day = (result.days || []).find(entry => entry?.date === dateKey)
   const count = day ? Number(day.count) || 0 : Number(result.total) || 0
   const durationMs = day ? Number(day.durationMs) || 0 : 0
-  writeCameraDayRow(job.source, dateKey, count, durationMs)
-  job.rows.set(dateKey, { count, durationMs, updatedAt: Date.now() })
+  const sizeBytes = day ? Number(day.sizeBytes) || 0 : 0
+  storeCameraRecordingsForDay(job.source, dateKey, result)
+  writeCameraDayRow(job.source, dateKey, count, durationMs, sizeBytes)
+  job.rows.set(dateKey, { count, durationMs, sizeBytes, updatedAt: Date.now() })
   job.count = sumCameraDayRows(job.rows)
   job.emptyStreak = count > 0 ? 0 : job.emptyStreak + 1
   job.processedDays++
@@ -2658,6 +2739,7 @@ function getCameraCalendarState(rawSource, startKey, endKey, year, todayKey) {
   const rows = readCameraDayRows(source, startKey, endKey)
   const cameraDays = []
   let totalClips = 0
+  let totalSizeBytes = 0
   for (const [date, row] of rows) {
     if (date < startKey || date > endKey)
       continue
@@ -2672,9 +2754,10 @@ function getCameraCalendarState(rawSource, startKey, endKey, year, todayKey) {
       maxAudio: null,
     })
     totalClips += clipCount
+    totalSizeBytes += Number(row.sizeBytes) || 0
   }
   cameraDays.sort((a, b) => a.date.localeCompare(b.date))
-  return { days: cameraDays, totalClips, job }
+  return { days: cameraDays, totalClips, totalSizeBytes, job }
 }
 
 function controlCameraListJob(rawSource, rawYear, action, rawToday) {
@@ -4224,6 +4307,7 @@ async function getCalendarSummary(rawSource, query = {}) {
       target,
       retentionDays: 36500,
       totalClips: state.totalClips,
+      totalSizeBytes: state.totalSizeBytes,
       days: state.days,
       pending,
       cameraJob,
@@ -4244,6 +4328,13 @@ async function getCalendarSummary(rawSource, query = {}) {
       maxAudio: null,
     }))
     const totalClips = cloudRows.reduce((sum, row) => sum + row.count, 0)
+    let totalSizeBytes = 0
+    if (dbStatements && source) {
+      try {
+        totalSizeBytes = Number(dbStatements.selectCloudSize.get(activityKey(source), startKey, endKey)?.total) || 0
+      }
+      catch {}
+    }
     const job = getCloudUploadJob(source, year)
     return {
       source,
@@ -4254,6 +4345,7 @@ async function getCalendarSummary(rawSource, query = {}) {
       target,
       retentionDays: 36500,
       totalClips,
+      totalSizeBytes,
       days: cloudDays,
       uploadJob: job ? publicCloudUploadJob(job) : null,
     }
@@ -4268,6 +4360,7 @@ async function getCalendarSummary(rawSource, query = {}) {
     return entry
   }
   let totalClips = 0
+  let totalSizeBytes = 0
   const videos = await scanArchiveVideos(source, from, to)
   for (const video of videos) {
     if (video.startedAt < from || video.startedAt >= to)
@@ -4277,6 +4370,7 @@ async function getCalendarSummary(rawSource, query = {}) {
     entry.clipCount++
     entry.durationMs += video.durationMs
     totalClips++
+    totalSizeBytes += Number(video.sizeBytes) || 0
   }
   if (dbStatements) {
     const sourceId = source ? activityKey(source) : null
@@ -4302,36 +4396,174 @@ async function getCalendarSummary(rawSource, query = {}) {
     target,
     retentionDays: 36500,
     totalClips,
+    totalSizeBytes,
     days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
     downloadJob: computerJob ? publicComputerDownloadJob(computerJob) : null,
   }
+}
+
+function timeKeyFromRecordingFolder(folderName) {
+  const match = /^(\d{2})-(\d{2})-(\d{2})/.exec(String(folderName || ''))
+  return match ? `${match[1]}:${match[2]}:${match[3]}` : ''
+}
+
+async function deleteCloudVideos(source, fromKey, toKey) {
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  if (!dbStatements)
+    return 0
+  const wd = getWebdavConfig()
+  const sourceId = activityKey(source)
+  const rows = dbStatements.selectCloudFilesRange.all(sourceId, fromKey, toKey) || []
+  if (!rows.length)
+    return 0
+  const dirs = new Set()
+  for (const row of rows) {
+    const slash = String(row.relative_path || '').lastIndexOf('/')
+    if (slash > 0)
+      dirs.add(row.relative_path.slice(0, slash))
+  }
+  for (const dir of dirs) {
+    const res = await webdavRawRequest(webdavUrlFor(wd, dir, true), {
+      method: 'DELETE',
+      headers: { Authorization: webdavAuthHeader(wd) },
+    })
+    if (res.status === 404)
+      continue
+    if (res.status === 401 || res.status === 403)
+      throw new RelayError(502, `WebDAV DELETE HTTP ${res.status}`)
+    if (!(res.status >= 200 && res.status < 300))
+      throw new RelayError(502, `WebDAV DELETE HTTP ${res.status}`)
+  }
+  dbStatements.deleteCloudFilesRange.run(sourceId, fromKey, toKey)
+  return rows.filter(row => String(row.relative_path || '').endsWith('/video.mp4')).length
 }
 
 async function getEvents(rawSource, query = {}) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   const now = Date.now()
   const { from, to } = parseClipQueryRange(query, now)
+  const dateKey = typeof query?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date)
+    ? query.date
+    : formatUtcDateKey(new Date(from))
+  const cameraInfo = source ? resolveArchiveCameras(source)[0] || null : null
+  const sourceId = cameraInfo?.sourceId || (source ? activityKey(source) : '')
+  const sourceLabel = cameraInfo?.label || 'Stream'
+  const cameraFolder = cameraInfo?.folder || ''
+  const entries = new Map()
+
+  const ensureEntry = (key, defaults = {}) => {
+    let entry = entries.get(key)
+    if (!entry) {
+      entry = {
+        key,
+        startedAt: Number(defaults.startedAt) || 0,
+        endedAt: Number(defaults.endedAt) || 0,
+        durationMs: Math.max(0, Number(defaults.durationMs) || 0),
+        sizeBytes: Math.max(0, Number(defaults.sizeBytes) || 0),
+        sources: new Set(),
+        local: null,
+        hasAudio: false,
+        thumbnailUrl: null,
+        videoUrl: '',
+        clipId: `remote-${Buffer.from(key).toString('base64url')}`,
+      }
+      entries.set(key, entry)
+    }
+    return entry
+  }
+
+  if (dbStatements && source) {
+    try {
+      const cameraRows = dbStatements.selectCameraRecordingsByDate.all(activityKey(source), dateKey) || []
+      for (const row of cameraRows) {
+        const key = `${dateKey}T${row.time_key}`
+        const entry = ensureEntry(key, {
+          startedAt: row.started_at,
+          endedAt: row.ended_at,
+          durationMs: row.duration_ms,
+          sizeBytes: row.size_bytes,
+        })
+        entry.sources.add('camera')
+        if (!entry.startedAt)
+          entry.startedAt = Number(row.started_at) || 0
+        if (!entry.endedAt)
+          entry.endedAt = Number(row.ended_at) || entry.startedAt
+        if (!entry.durationMs)
+          entry.durationMs = Math.max(0, Number(row.duration_ms) || 0)
+        if (!entry.sizeBytes)
+          entry.sizeBytes = Math.max(0, Number(row.size_bytes) || 0)
+      }
+    }
+    catch {}
+    try {
+      const cloudRows = dbStatements.selectCloudVideosByDate.all(activityKey(source), dateKey) || []
+      for (const row of cloudRows) {
+        const timeKey = timeKeyFromRecordingFolder(row.recording)
+        const fallbackStart = parseArchiveRecordingStart(dateKey, row.recording)
+        const startedAt = Number.isFinite(fallbackStart) ? fallbackStart : archiveDateKeyToMs(dateKey)
+        const key = timeKey ? `${dateKey}T${timeKey}` : `cloud-${row.recording}`
+        const entry = ensureEntry(key, {
+          startedAt,
+          endedAt: startedAt,
+          durationMs: 0,
+          sizeBytes: row.size_bytes,
+        })
+        entry.sources.add('cloud')
+        if (!entry.sizeBytes)
+          entry.sizeBytes = Math.max(0, Number(row.size_bytes) || 0)
+      }
+    }
+    catch {}
+  }
+
   const videos = await scanArchiveVideos(source, from, to)
-  const events = videos
-    .filter(video => video.startedAt < to && video.endedAt >= from)
-    .sort((a, b) => b.startedAt - a.startedAt)
-    .map(video => ({
-      id: `clip-${video.id}`,
-      type: 'video',
-      clipId: video.id,
-      sourceId: video.sourceId,
-      sourceLabel: video.sourceLabel,
-      cameraFolder: video.cameraFolder,
+  for (const video of videos) {
+    if (video.startedAt < from || video.startedAt >= to)
+      continue
+    const parts = String(video.relativePath || '').split('/')
+    const folderName = parts.length >= 3 ? parts[2] : ''
+    const timeKey = timeKeyFromRecordingFolder(folderName)
+    const key = timeKey ? `${dateKey}T${timeKey}` : `local-${video.id}`
+    const entry = ensureEntry(key, {
       startedAt: video.startedAt,
       endedAt: video.endedAt,
       durationMs: video.durationMs,
       sizeBytes: video.sizeBytes,
+    })
+    entry.sources.add('computer')
+    entry.local = video
+    entry.startedAt = video.startedAt
+    entry.endedAt = video.endedAt
+    entry.durationMs = video.durationMs
+    entry.sizeBytes = video.sizeBytes
+    entry.hasAudio = Boolean(video.hasAudio)
+    entry.thumbnailUrl = video.thumbnailUrl
+    entry.videoUrl = `/api/clips/${video.id}/file`
+    entry.clipId = video.id
+  }
+
+  const sourceOrder = ['camera', 'computer', 'cloud']
+  const events = [...entries.values()]
+    .map(entry => ({
+      id: `clip-${entry.key}`,
+      type: 'video',
+      clipId: entry.clipId,
+      sourceId,
+      sourceLabel,
+      cameraFolder,
+      startedAt: entry.startedAt,
+      endedAt: entry.endedAt,
+      durationMs: entry.durationMs,
+      sizeBytes: entry.sizeBytes,
       status: 'completed',
-      hasAudio: video.hasAudio,
-      thumbnailUrl: video.thumbnailUrl,
-      videoUrl: `/api/clips/${video.id}/file`,
+      hasAudio: entry.hasAudio,
+      thumbnailUrl: entry.thumbnailUrl,
+      videoUrl: entry.videoUrl,
+      sources: sourceOrder.filter(name => entry.sources.has(name)),
     }))
-  return { source, from, to, now, events }
+    .sort((a, b) => b.startedAt - a.startedAt)
+  return { source, from, to, now, date: dateKey, events }
 }
 
 async function getFileSize(file) {
@@ -4825,6 +5057,15 @@ export async function handleRelayRequest(req, res) {
     if (!Number.isFinite(rawFrom) || !Number.isFinite(rawTo) || rawTo <= rawFrom)
       throw new RelayError(400, 'Invalid period')
     const source = typeof body?.source === 'string' ? body.source.trim() : ''
+    if (body?.target === 'cloud') {
+      const fromKey = typeof body?.fromKey === 'string' ? body.fromKey : ''
+      const toKey = typeof body?.toKey === 'string' ? body.toKey : ''
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fromKey) || !/^\d{4}-\d{2}-\d{2}$/.test(toKey) || fromKey > toKey)
+        throw new RelayError(400, 'Invalid period')
+      const deleted = await deleteCloudVideos(source, fromKey, toKey)
+      sendJson(res, 200, { ok: true, deleted })
+      return true
+    }
     const deleted = await deleteArchiveVideos(source, rawFrom, rawTo)
     sendJson(res, 200, { ok: true, deleted })
     return true

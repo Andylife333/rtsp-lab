@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
+import PendantCameraIcon from '~/components/PendantCameraIcon.vue'
 import { maskSourceUrl } from '~/utils/source-url'
 
 defineOptions({
@@ -198,7 +199,7 @@ onBeforeUnmount(() => {
               <span class="mt-0.5 w-9 shrink-0 text-xs text-gray-500 leading-4 font-mono dark:text-gray-400">{{ formatStreamNumber(index) }}</span>
               <span class="min-w-0 flex-1">
                 <span class="flex items-center gap-1.5">
-                  <span class="i-carbon-camera block shrink-0 text-sm" aria-hidden="true" />
+                  <PendantCameraIcon class="block shrink-0 text-sm" />
                   <span
                     v-if="item.title"
                     class="block truncate text-sm font-medium leading-5"

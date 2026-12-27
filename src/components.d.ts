@@ -13,6 +13,7 @@ declare module 'vue' {
   export interface GlobalComponents {
     ActivityTimeline: typeof import('./components/ActivityTimeline.vue')['default']
     HistoryTimeline: typeof import('./components/HistoryTimeline.vue')['default']
+    PendantCameraIcon: typeof import('./components/PendantCameraIcon.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     StreamSourceUrl: typeof import('./components/StreamSourceUrl.vue')['default']

@@ -4,6 +4,27 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.0] - 2026-12-27
+
+### Added
+
+- **Unified Events list**: clicking a day on any calendar tab shows all recordings for the selected stream/day, merged across Camera, Computer and Cloud. Colored source icons (green pendant camera, blue laptop, violet cloud) appear in place of the removed per-row **Delete clip** button.
+- **Camera recording details in SQLite**: camera scans now also store individual recordings (`camera_recordings`) and daily sizes (`camera_days.size_bytes`, with automatic backfill for older rows), so Events can show camera-only clips and summaries can show data volume.
+- **Delete for period targets**: the period deletion dialog has a **Computer / Cloud** target selector; Cloud deletion removes files from WebDAV and rows from `cloud_files`. The button is hidden on the Camera tab.
+- **Done summary on all tabs**: `Jobs done · N recordings · X.XX GB · <period>` for Camera, Computer and Cloud; volume is shown after the recording count and before the date range.
+- **Pendant camera icon**: new `PendantCameraIcon.vue` (hanging bullet CCTV silhouette) replaces the camera icon in the tab, stream selector and stream row.
+
+### Changed
+
+- Active-day indicator is now a static `#121212` dot (no blinking) on all three tabs.
+- Camera `FileLength` is correctly converted from KB to bytes for volume calculations.
+
+### Fixed
+
+- **Monitoring Stop**: stopping the monitor now only pauses the background process; historical Video/Audio levels stay visible up to the stop time, no new levels are drawn afterward and nothing is written to SQLite while stopped. Previously the whole strip turned gray.
+- Cloud upload paths start under `recordings/` and stale test files were cleaned from the old path.
+- WebDAV uploads serialize through one connection with `Connection: close` and retry transient `socket hang up` errors.
+
 ## [1.28.0] - 2026-12-27
 
 ### Added
@@ -633,6 +654,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.0
 [1.28.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.28.0
 [1.27.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.27.0
 [1.26.0]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.26.0

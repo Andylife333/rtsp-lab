@@ -1,7 +1,7 @@
 """List camera recordings for a time range without downloading them.
 
 Outputs a single RESULT:<json> line on stdout:
-{"camera": 1, "total": N, "days": [{"date": "YYYY-MM-DD", "count": N, "durationMs": N}]}
+{"camera": 1, "total": N, "days": [{"date": "YYYY-MM-DD", "count": N, "durationMs": N, "sizeBytes": N}]}
 """
 from datetime import datetime
 from getpass import getpass
@@ -73,23 +73,51 @@ def main():
             on_progress=lambda info: emit_progress(info["phase"], percent=info["percent"], count=info["count"]),
         )
         days = {}
+        recordings = []
         for item in files:
             begin_time = item.get("BeginTime", "")
             end_time = item.get("EndTime", "")
             day = begin_time[:10]
             if len(day) != 10:
                 continue
-            entry = days.setdefault(day, {"date": day, "count": 0, "durationMs": 0})
+            entry = days.setdefault(day, {"date": day, "count": 0, "durationMs": 0, "sizeBytes": 0})
             entry["count"] += 1
+            raw_length = item.get("FileLength")
+            try:
+                if isinstance(raw_length, str):
+                    value = int(raw_length, 0)
+                else:
+                    value = int(raw_length or 0)
+            except (TypeError, ValueError):
+                try:
+                    value = int(str(raw_length), 16)
+                except (TypeError, ValueError):
+                    value = 0
+            # Cameras report FileLength in KB
+            size_bytes = max(0, value) * 1024
+            entry["sizeBytes"] += size_bytes
             started_at = parse_time_ms(begin_time)
             ended_at = parse_time_ms(end_time)
+            duration_ms = 0
             if started_at is not None and ended_at is not None and ended_at > started_at:
-                entry["durationMs"] += ended_at - started_at
+                duration_ms = ended_at - started_at
+                entry["durationMs"] += duration_ms
+            recordings.append({
+                "date": day,
+                "beginTime": begin_time,
+                "endTime": end_time,
+                "startedAt": started_at,
+                "endedAt": ended_at,
+                "durationMs": duration_ms,
+                "sizeBytes": size_bytes,
+                "fileName": item.get("FileName") or "",
+            })
 
         payload = {
             "camera": camera_number,
             "total": len(files),
             "days": [days[key] for key in sorted(days)],
+            "recordings": recordings,
         }
         emit_progress("done", percent=100, count=len(files))
         print("RESULT:" + json.dumps(payload, ensure_ascii=False), flush=True)

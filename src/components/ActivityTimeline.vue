@@ -685,8 +685,8 @@ async function fetchActivity() {
       serverOffset.value = data.now - Date.now()
     monitorStatus.value = data?.status || 'inactive'
     monitorStopped.value = data?.userStopped === true
-    points.value = monitorStopped.value || !Array.isArray(data?.points) ? [] : data.points
-    audioPoints.value = monitorStopped.value || !Array.isArray(data?.audio) ? [] : data.audio
+    points.value = Array.isArray(data?.points) ? data.points : []
+    audioPoints.value = Array.isArray(data?.audio) ? data.audio : []
     audioStatus.value = data?.audioStatus || 'inactive'
     monitorError.value = data?.error || ''
   }
@@ -724,11 +724,6 @@ async function toggleMonitor() {
       monitorStopped.value = data.userStopped
     if (data?.status)
       monitorStatus.value = data.status
-    if (monitorStopped.value) {
-      points.value = []
-      audioPoints.value = []
-      draw()
-    }
     await fetchActivity()
   }
   catch (e) {

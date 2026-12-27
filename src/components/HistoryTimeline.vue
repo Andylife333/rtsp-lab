@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PendantCameraIcon from '~/components/PendantCameraIcon.vue'
+
 defineOptions({
   name: 'HistoryTimeline',
 })
@@ -31,6 +33,7 @@ interface ClipEvent {
   hasAudio?: boolean
   thumbnailUrl: string | null
   videoUrl: string
+  sources?: string[]
 }
 
 interface CameraListJob {
@@ -96,7 +99,7 @@ const CAL_WEEKDAY_GAP = 10
 const MIN_CAL_CELL = 4
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const ARCHIVE_TARGETS = [
-  { value: 'camera', label: 'Camera', icon: 'i-carbon-camera', activeClass: 'bg-green-600/15 text-green-700 dark:text-green-300', color: '34, 197, 94' },
+  { value: 'camera', label: 'Camera', icon: '', activeClass: 'bg-green-600/15 text-green-700 dark:text-green-300', color: '34, 197, 94' },
   { value: 'computer', label: 'Computer', icon: 'i-carbon-laptop', activeClass: 'bg-blue-600/15 text-blue-700 dark:text-blue-300', color: '59, 130, 246' },
   { value: 'cloud', label: 'Cloud', icon: 'i-carbon-cloud', activeClass: 'bg-violet-600/15 text-violet-700 dark:text-violet-300', color: '139, 92, 246' },
 ] as const
@@ -131,16 +134,17 @@ const selectedEvent = ref<ClipEvent | null>(null)
 const transcodeSelectedEvent = ref(false)
 const eventVideoEl = ref<HTMLVideoElement | null>(null)
 const thumbFailed = ref<Record<string, boolean>>({})
-const deletingIds = ref<Record<string, boolean>>({})
 const cameraJob = ref<CameraListJob | null>(null)
 const computerJob = ref<ComputerDownloadJob | null>(null)
 const cloudJob = ref<CloudUploadJob | null>(null)
 const calendarLoaded = ref(false)
 const calendarTotalClips = ref(0)
+const calendarTotalSizeBytes = ref(0)
 const periodDialogOpen = ref(false)
 const periodConfirm = ref(false)
 const periodBusy = ref(false)
 const periodError = ref('')
+const periodTarget = ref<'computer' | 'cloud'>('computer')
 const periodFromKey = ref('')
 const periodToKey = ref('')
 const calendarSectionEl = ref<HTMLElement | null>(null)
@@ -314,19 +318,20 @@ const calendarProgressText = computed(() => {
   }
   return 'Ready'
 })
-const cameraDoneSummary = computed(() => {
+const calendarDoneSummary = computed(() => {
   if (!calendarLoaded.value)
     return 'Jobs done'
   const dates = Object.keys(calendarDays.value)
     .filter(date => (calendarDays.value[date]?.clipCount || 0) > 0)
     .sort()
   const total = calendarTotalClips.value || dates.reduce((sum, date) => sum + (calendarDays.value[date]?.clipCount || 0), 0)
+  const sizeGb = (Number(calendarTotalSizeBytes.value || 0) / (1024 ** 3)).toFixed(2)
   if (!dates.length)
-    return `Jobs done · 0 recordings for ${selectedYear.value}`
+    return `Jobs done · 0 recordings · 0.00 GB for ${selectedYear.value}`
   const first = formatShortDate(dates[0])
   const last = formatShortDate(dates[dates.length - 1])
   const period = first === last ? first : `${first} – ${last}`
-  return `Jobs done · ${total} recording${total === 1 ? '' : 's'} · ${period}`
+  return `Jobs done · ${total} recording${total === 1 ? '' : 's'} · ${sizeGb} GB · ${period}`
 })
 
 const calendarWeeks = computed(() => {
@@ -631,6 +636,7 @@ async function fetchCalendar() {
       calendarDays.value = map
     calendarRetentionDays.value = Number(data?.retentionDays) || 30
     calendarTotalClips.value = Number(data?.totalClips) || 0
+    calendarTotalSizeBytes.value = Number(data?.totalSizeBytes) || 0
     calendarLoaded.value = data?.pending !== true && data?.cameraJob?.status !== 'error'
     calendarError.value = ''
   }
@@ -652,7 +658,7 @@ async function fetchEvents() {
     const res = await fetch('/api/events', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: source || undefined, from, to }),
+      body: JSON.stringify({ source: source || undefined, from, to, date: selectedDateKey.value }),
     })
     if (!res.ok)
       throw new Error(`HTTP ${res.status}`)
@@ -829,6 +835,8 @@ async function toggleCameraListing() {
 }
 
 function openEvent(event: ClipEvent) {
+  if (!event.videoUrl)
+    return
   transcodeSelectedEvent.value = false
   selectedEvent.value = event
 }
@@ -838,32 +846,24 @@ function closeEventModal() {
   selectedEvent.value = null
 }
 
-async function deleteEvent(event: ClipEvent) {
-  if (event.status === 'recording' || deletingIds.value[event.clipId])
-    return
-  deletingIds.value = { ...deletingIds.value, [event.clipId]: true }
-  try {
-    const res = await fetch(`/api/clips/${event.clipId}`, { method: 'DELETE' })
-    if (!res.ok) {
-      const data = await res.json().catch(() => null)
-      throw new Error(data?.error || `HTTP ${res.status}`)
-    }
-    events.value = events.value.filter(item => item.clipId !== event.clipId)
-    if (selectedEvent.value?.clipId === event.clipId)
-      selectedEvent.value = null
-    await fetchCalendar()
-  }
-  catch (e) {
-    eventsError.value = e instanceof Error ? e.message : 'Delete failed'
-  }
-  finally {
-    const next = { ...deletingIds.value }
-    delete next[event.clipId]
-    deletingIds.value = next
-  }
+function eventSourceLabel(source: string) {
+  if (source === 'camera')
+    return 'Camera'
+  if (source === 'cloud')
+    return 'Cloud'
+  return 'Computer'
+}
+
+function eventSourceClass(source: string) {
+  if (source === 'camera')
+    return 'text-green-600 dark:text-green-400'
+  if (source === 'cloud')
+    return 'text-violet-600 dark:text-violet-400'
+  return 'text-blue-600 dark:text-blue-400'
 }
 
 function openPeriodDialog() {
+  periodTarget.value = archiveTarget.value === 'cloud' ? 'cloud' : 'computer'
   periodFromKey.value = selectedDateKey.value
   periodToKey.value = selectedDateKey.value
   periodConfirm.value = false
@@ -905,7 +905,14 @@ async function confirmPeriodDelete() {
     const res = await fetch('/api/clips/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: filterSource.value || undefined, from, to }),
+      body: JSON.stringify({
+        source: filterSource.value || undefined,
+        from,
+        to,
+        target: periodTarget.value,
+        fromKey: periodFromKey.value,
+        toKey: periodToKey.value,
+      }),
     })
     if (!res.ok) {
       const data = await res.json().catch(() => null)
@@ -957,6 +964,7 @@ watch([filterSource, selectedYear, archiveTarget], () => {
   cloudJob.value = null
   calendarLoaded.value = false
   calendarTotalClips.value = 0
+  calendarTotalSizeBytes.value = 0
   fetchCalendar()
 })
 
@@ -1077,7 +1085,7 @@ onBeforeUnmount(() => {
               aria-haspopup="listbox"
               @click="toggleStreamMenu"
             >
-              <span class="i-carbon-camera block text-sm" aria-hidden="true" />
+              <PendantCameraIcon class="block text-sm" />
               {{ filterLabel }}
               <span class="text-[10px] text-gray-500 dark:text-gray-400">▾</span>
             </button>
@@ -1117,7 +1125,8 @@ onBeforeUnmount(() => {
             :data-tooltip="target.disabled ? `${target.label} (not configured)` : target.label"
             @click="archiveTarget = target.value"
           >
-            <span :class="target.icon" class="block text-xs" aria-hidden="true" />
+            <PendantCameraIcon v-if="target.value === 'camera'" class="block text-xs" />
+            <span v-else :class="target.icon" class="block text-xs" aria-hidden="true" />
             {{ target.label }}
           </button>
         </div>
@@ -1176,11 +1185,7 @@ onBeforeUnmount(() => {
                       class="calendar-cell-progress"
                       aria-hidden="true"
                     >
-                      <span
-                        class="calendar-cell-dot"
-                        :class="{ 'animate-pulse': calendarCellProcessingState(cell) === 'running' }"
-                        :style="{ background: calendarProgressFill }"
-                      />
+                      <span class="calendar-cell-dot" />
                     </span>
                   </button>
                   <span
@@ -1259,7 +1264,7 @@ onBeforeUnmount(() => {
         class="mt-1 text-left text-[9px] leading-tight"
         :class="cameraJob?.status === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'"
       >
-        {{ showCalendarProgressText ? calendarProgressText : (archiveTarget === 'camera' ? cameraDoneSummary : 'Jobs done') }}
+        {{ showCalendarProgressText ? calendarProgressText : calendarDoneSummary }}
       </p>
 
       <div
@@ -1296,7 +1301,8 @@ onBeforeUnmount(() => {
             <div class="flex gap-3">
               <button
                 type="button"
-                class="relative h-14 w-24 shrink-0 cursor-pointer overflow-hidden border border-gray-200 bg-gray-500/10 dark:border-gray-700"
+                class="relative h-14 w-24 shrink-0 overflow-hidden border border-gray-200 bg-gray-500/10 dark:border-gray-700"
+                :class="event.videoUrl ? 'cursor-pointer' : 'cursor-default'"
                 :data-tooltip="hasThumb(event) ? 'Play clip' : (event.status === 'recording' ? 'Recording…' : 'No preview')"
                 :aria-label="`Play video clip at ${formatTime(event.startedAt)}`"
                 @click="openEvent(event)"
@@ -1335,23 +1341,26 @@ onBeforeUnmount(() => {
                     <span>{{ formatDuration(event.durationMs) }}</span>
                     <span v-if="event.status === 'recording'"> · recording…</span>
                   </div>
-                  <button
-                    type="button"
-                    class="h-6 w-6 inline-flex shrink-0 cursor-pointer items-center justify-center text-gray-400 disabled:cursor-default hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40"
-                    :disabled="event.status === 'recording' || deletingIds[event.clipId]"
-                    :data-tooltip="event.status === 'recording' ? 'Recording in progress' : 'Delete clip'"
-                    :aria-label="`Delete video clip at ${formatTime(event.startedAt)}`"
-                    @click="deleteEvent(event)"
-                  >
-                    <span class="i-carbon-trash-can block text-sm" />
-                  </button>
+                  <span class="inline-flex shrink-0 items-center gap-0.5">
+                    <span
+                      v-for="source in event.sources || []"
+                      :key="source"
+                      class="h-6 w-6 inline-flex items-center justify-center"
+                      :class="eventSourceClass(source)"
+                      :data-tooltip="eventSourceLabel(source)"
+                    >
+                      <PendantCameraIcon v-if="source === 'camera'" class="block text-sm" />
+                      <span v-else-if="source === 'computer'" class="i-carbon-laptop block text-sm" aria-hidden="true" />
+                      <span v-else-if="source === 'cloud'" class="i-carbon-cloud block text-sm" aria-hidden="true" />
+                    </span>
+                  </span>
                 </div>
               </div>
             </div>
           </li>
         </ol>
 
-        <div class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
+        <div v-if="archiveTarget !== 'camera'" class="mt-3 flex justify-end border-t border-gray-200 pt-3 dark:border-gray-700">
           <button
             type="button"
             class="inline-flex cursor-pointer items-center gap-1.5 border border-red-500/50 px-3 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
@@ -1426,8 +1435,29 @@ onBeforeUnmount(() => {
 
           <div v-if="!periodConfirm" class="p-4">
             <p class="text-gray-600 dark:text-gray-300">
-              Choose the date range to delete clips for {{ filterLabel }}:
+              Choose where and the date range to delete clips for {{ filterLabel }}:
             </p>
+            <div class="mt-3">
+              <span class="block text-[10px] text-gray-500 dark:text-gray-400">Delete from</span>
+              <div class="mt-1 inline-flex border border-gray-300 dark:border-gray-600">
+                <button
+                  type="button"
+                  class="cursor-pointer px-3 py-1 text-xs"
+                  :class="periodTarget === 'computer' ? 'bg-blue-600/15 text-blue-700 dark:text-blue-300' : 'text-gray-500 hover:bg-gray-500/10 dark:text-gray-400'"
+                  @click="periodTarget = 'computer'"
+                >
+                  Computer
+                </button>
+                <button
+                  type="button"
+                  class="cursor-pointer border-l border-gray-300 px-3 py-1 text-xs dark:border-gray-600"
+                  :class="periodTarget === 'cloud' ? 'bg-violet-600/15 text-violet-700 dark:text-violet-300' : 'text-gray-500 hover:bg-gray-500/10 dark:text-gray-400'"
+                  @click="periodTarget = 'cloud'"
+                >
+                  Cloud
+                </button>
+              </div>
+            </div>
             <div class="mt-3 flex flex-wrap gap-3">
               <label class="min-w-0 flex-1">
                 <span class="block text-[10px] text-gray-500 dark:text-gray-400">From</span>
@@ -1469,7 +1499,7 @@ onBeforeUnmount(() => {
 
           <div v-else class="p-4">
             <p class="text-gray-700 dark:text-gray-200">
-              Delete all clips for {{ filterLabel }} from
+              Delete all clips from {{ periodTarget === 'cloud' ? 'Cloud' : 'Computer' }} for {{ filterLabel }} from
               <span class="font-mono">{{ formatDateLong(periodFromKey) }}</span>
               to
               <span class="font-mono">{{ formatDateLong(periodToKey) }}</span>?
@@ -1543,6 +1573,7 @@ onBeforeUnmount(() => {
   width: 3px;
   height: 3px;
   border-radius: 9999px;
+  background-color: #121212;
 }
 
 /* .calendar-grid {
