@@ -57,6 +57,11 @@ const SHARED_ENV = readSharedEnvFile()
 const RECORDINGS_DIR = path.resolve(process.env.OUTPUT_DIR || SHARED_ENV.OUTPUT_DIR || path.join(DATA_DIR, 'recordings'))
 const PYTHON_BIN = process.env.PYTHON_PATH || 'python3'
 const ARCHIVE_SCRIPT = process.env.ARCHIVE_SCRIPT || path.join(APP_ROOT, 'python-dvr', 'debug_archive2.py')
+const CAMERA_LIST_SCRIPT = process.env.CAMERA_LIST_SCRIPT || path.join(APP_ROOT, 'python-dvr', 'list_recordings.py')
+const CAMERA_LIST_TIMEOUT_MS = 60 * 1000
+const CAMERA_TODAY_CACHE_TTL_MS = 5 * 60 * 1000
+const CAMERA_DAY_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+const CAMERA_EMPTY_DAYS_LIMIT = 14
 // Legacy folder with clips recorded by older versions (read/delete only; recording is disabled)
 const CLIPS_DIR = path.join(DATA_DIR, 'clips')
 // Legacy state file from v1.3–v1.4, imported into SQLite once and renamed
@@ -149,6 +154,8 @@ let archiveActiveJob = null
 const archiveScanCache = new Map()
 const ARCHIVE_SCAN_CACHE_TTL_MS = 5000
 const ARCHIVE_QUEUE_LIMIT = 20
+const cameraListJobs = new Map()
+const computerDownloadJobs = new Map()
 /** @type {Map<string, Buffer>} */
 const archiveThumbnailCache = new Map()
 
@@ -1208,6 +1215,15 @@ function initSchema() {
 
     CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(ts);
 
+    CREATE TABLE IF NOT EXISTS camera_days (
+      source_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (source_id, date)
+    ) WITHOUT ROWID;
+
     -- Reserved for Stage 3: motion/sound events, clip files in DATA_DIR/clips, notifications
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1259,6 +1275,15 @@ function prepareDbStatements() {
     deleteSource: db.prepare('DELETE FROM sources WHERE id = ?'),
     deleteSourceActivity: db.prepare('DELETE FROM activity WHERE source_id = ?'),
     deleteSourceEvents: db.prepare('DELETE FROM events WHERE source_id = ?'),
+    selectCameraDays: db.prepare('SELECT date, count, duration_ms, updated_at FROM camera_days WHERE source_id = ? AND date >= ? AND date <= ? ORDER BY date'),
+    upsertCameraDay: db.prepare(`
+      INSERT INTO camera_days (source_id, date, count, duration_ms, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(source_id, date) DO UPDATE SET
+        count = excluded.count,
+        duration_ms = excluded.duration_ms,
+        updated_at = excluded.updated_at
+    `),
     upsertActivity: db.prepare(`
       INSERT INTO activity (source_id, ts, video, audio)
       VALUES (?, ?, ?, ?)
@@ -2104,6 +2129,942 @@ function parseArchiveSourceCredentials(source) {
   }
 }
 
+function formatUtcDateKey(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
+}
+
+function cameraJobKey(source, year) {
+  return `${source}\u0000${year}`
+}
+
+function addDaysKey(dateKey, delta) {
+  const [year, month, day] = dateKey.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + delta))
+  return formatUtcDateKey(date)
+}
+
+function buildCameraScanDates(year, todayKey) {
+  const startKey = todayKey.startsWith(`${year}-`) ? todayKey : `${year}-12-31`
+  const endKey = `${year}-01-01`
+  const dates = []
+  let current = startKey
+  while (current >= endKey && dates.length < 400) {
+    dates.push(current)
+    current = addDaysKey(current, -1)
+  }
+  return dates
+}
+
+function readCameraDayRows(source, startKey, endKey) {
+  const map = new Map()
+  if (!dbStatements)
+    return map
+  try {
+    const rows = dbStatements.selectCameraDays.all(activityKey(source), startKey, endKey) || []
+    for (const row of rows) {
+      if (!row?.date)
+        continue
+      map.set(row.date, {
+        count: Number(row.count) || 0,
+        durationMs: Number(row.duration_ms) || 0,
+        updatedAt: Number(row.updated_at) || 0,
+      })
+    }
+  }
+  catch {}
+  return map
+}
+
+function writeCameraDayRow(source, date, count, durationMs) {
+  if (!dbStatements)
+    return
+  try {
+    dbStatements.upsertCameraDay.run(
+      activityKey(source),
+      date,
+      Math.max(0, Math.round(count)),
+      Math.max(0, Math.round(durationMs)),
+      Date.now(),
+    )
+  }
+  catch {}
+}
+
+function cameraDayFresh(row, dateKey, todayKey) {
+  if (!row)
+    return false
+  const age = Date.now() - row.updatedAt
+  if (dateKey === todayKey)
+    return age < CAMERA_TODAY_CACHE_TTL_MS
+  return age < CAMERA_DAY_CACHE_TTL_MS
+}
+
+function sumCameraDayRows(rows) {
+  let total = 0
+  for (const row of rows.values())
+    total += Number(row.count) || 0
+  return total
+}
+
+function publicCameraListJob(job) {
+  return {
+    status: job.status,
+    phase: job.phase,
+    percent: job.percent,
+    count: job.count,
+    cameraNumber: job.cameraNumber,
+    year: job.year,
+    activeDate: job.activeDate,
+    dayPercent: job.dayPercent,
+    dayCount: job.dayCount,
+    processedDays: job.processedDays,
+    totalDays: job.totalDays,
+    message: job.message,
+    error: job.error,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+  }
+}
+
+function updateCameraScanPercent(job) {
+  if (job.status === 'done') {
+    job.percent = 100
+    return
+  }
+  const fraction = job.activeDate ? Math.min(1, Math.max(0, job.dayPercent / 100)) : 0
+  const value = job.totalDays > 0 ? ((job.processedDays + fraction) / job.totalDays) * 100 : 0
+  let rounded = Math.round(value)
+  if (job.status === 'running' && rounded < 1)
+    rounded = 1
+  job.percent = Math.max(0, Math.min(99, rounded))
+}
+
+function updateCameraScanMessage(job) {
+  if (job.status === 'paused')
+    return
+  if (job.status === 'error') {
+    job.message = `Camera listing failed: ${job.error}`
+    return
+  }
+  if (job.status === 'done') {
+    job.message = `Camera #${job.cameraNumber}: ${job.count} recording${job.count === 1 ? '' : 's'} for ${job.year}`
+    return
+  }
+  if (job.activeDate) {
+    job.message = `Checking camera #${job.cameraNumber}: ${job.activeDate} (${job.index + 1}/${job.totalDays})… ${job.dayPercent}% · ${job.dayCount} found`
+  }
+  else {
+    job.message = `Checking camera #${job.cameraNumber} for ${job.year}…`
+  }
+  job.lastProgressMessage = job.message
+}
+
+function updateCameraDayProgress(job, data) {
+  if (!data || typeof data !== 'object')
+    return
+  const percent = Number(data.percent)
+  if (Number.isFinite(percent))
+    job.dayPercent = Math.min(100, Math.max(0, Math.round(percent)))
+  const count = Number(data.count)
+  if (Number.isFinite(count))
+    job.dayCount = Math.max(0, Math.round(count))
+  job.updatedAt = Date.now()
+  if (job.status !== 'paused') {
+    updateCameraScanPercent(job)
+    updateCameraScanMessage(job)
+  }
+}
+
+function failCameraScanJob(job, message) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  job.finishedAt = Date.now()
+  job.status = 'error'
+  job.phase = 'error'
+  job.error = message || 'Camera listing failed'
+  job.activeDate = null
+  job.dayPercent = 0
+  job.dayCount = 0
+  job.percent = 0
+  updateCameraScanMessage(job)
+}
+
+function finishCameraScanJob(job, stoppedEarly = false) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  job.status = 'done'
+  job.phase = 'done'
+  job.activeDate = null
+  job.dayPercent = 0
+  job.dayCount = 0
+  job.percent = 100
+  job.count = sumCameraDayRows(job.rows)
+  job.error = null
+  job.finishedAt = Date.now()
+  if (stoppedEarly) {
+    job.message = `No recordings for ${CAMERA_EMPTY_DAYS_LIMIT} days — stopped scanning camera #${job.cameraNumber} for ${job.year}`
+    job.lastProgressMessage = job.message
+  }
+  else {
+    updateCameraScanMessage(job)
+  }
+}
+
+function armCameraDayTimeout(job) {
+  if (job.timer)
+    clearTimeout(job.timer)
+  job.timer = setTimeout(() => {
+    job.timer = null
+    if (job.proc)
+      killQuietly(job.proc)
+    failCameraScanJob(job, 'Camera recording list request timed out')
+  }, CAMERA_LIST_TIMEOUT_MS)
+  job.timer.unref?.()
+}
+
+function processCameraListStdout(job, chunk) {
+  job.stdout += chunk
+  for (;;) {
+    const index = job.stdout.indexOf('\n')
+    if (index < 0)
+      break
+    const line = job.stdout.slice(0, index).trim()
+    job.stdout = job.stdout.slice(index + 1)
+    processCameraListLine(job, line)
+  }
+}
+
+function processCameraListLine(job, line) {
+  if (line.startsWith('PROGRESS:')) {
+    try {
+      const data = JSON.parse(line.slice(9))
+      if (job.activeDate) {
+        if (data.phase === 'connecting') {
+          job.dayPercent = 0
+          job.dayCount = 0
+          job.updatedAt = Date.now()
+          if (job.status !== 'paused') {
+            updateCameraScanPercent(job)
+            updateCameraScanMessage(job)
+          }
+        }
+        else {
+          updateCameraDayProgress(job, data)
+        }
+      }
+    }
+    catch {}
+  }
+  else if (line.startsWith('RESULT:')) {
+    try {
+      job.activeResult = JSON.parse(line.slice(7))
+    }
+    catch {}
+  }
+}
+
+function launchCameraDayProcess(job, dateKey) {
+  job.activeDate = dateKey
+  job.dayPercent = 0
+  job.dayCount = 0
+  job.activeResult = null
+  job.stdout = ''
+  job.stderr = ''
+  job.updatedAt = Date.now()
+  updateCameraScanPercent(job)
+  updateCameraScanMessage(job)
+  let proc
+  try {
+    proc = spawn(PYTHON_BIN, [
+      CAMERA_LIST_SCRIPT,
+      '--start',
+      `${dateKey} 00:00:00`,
+      '--end',
+      `${dateKey} 23:59:59`,
+      '--host',
+      job.credentials.host,
+      '--user',
+      job.credentials.user,
+      '--camera',
+      String(job.cameraNumber),
+      '--channel',
+      '0',
+    ], {
+      cwd: APP_ROOT,
+      env: { ...process.env, DVR_PASSWORD: job.credentials.password },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  }
+  catch (err) {
+    failCameraScanJob(job, `Cannot start camera listing: ${err.message}`)
+    return
+  }
+  job.proc = proc
+  proc.stdout.on('data', chunk => processCameraListStdout(job, String(chunk)))
+  proc.stderr.on('data', (chunk) => {
+    job.stderr = (job.stderr + String(chunk)).slice(-4000)
+  })
+  proc.on('error', (err) => {
+    if (!job.finishedAt)
+      failCameraScanJob(job, err.message)
+  })
+  proc.on('close', (code) => {
+    if (job.finishedAt)
+      return
+    const rest = job.stdout.trim()
+    if (rest)
+      processCameraListLine(job, rest)
+    job.stdout = ''
+    const lines = job.stderr.trim().split(/\r?\n/).filter(Boolean)
+    completeCameraDayProcess(job, code, lines[lines.length - 1] || '')
+  })
+  armCameraDayTimeout(job)
+}
+
+function completeCameraDayProcess(job, code, stderrMessage) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  const dateKey = job.activeDate
+  const result = job.activeResult
+  job.activeResult = null
+  if (!dateKey || !result) {
+    failCameraScanJob(job, stderrMessage || (code !== 0 ? `exit code ${code}` : 'Camera listing returned no result'))
+    return
+  }
+  const day = (result.days || []).find(entry => entry?.date === dateKey)
+  const count = day ? Number(day.count) || 0 : Number(result.total) || 0
+  const durationMs = day ? Number(day.durationMs) || 0 : 0
+  writeCameraDayRow(job.source, dateKey, count, durationMs)
+  job.rows.set(dateKey, { count, durationMs, updatedAt: Date.now() })
+  job.count = sumCameraDayRows(job.rows)
+  job.emptyStreak = count > 0 ? 0 : job.emptyStreak + 1
+  job.processedDays++
+  job.index++
+  job.activeDate = null
+  job.dayPercent = 0
+  job.dayCount = 0
+  job.updatedAt = Date.now()
+  updateCameraScanPercent(job)
+  if (job.emptyStreak >= CAMERA_EMPTY_DAYS_LIMIT) {
+    finishCameraScanJob(job, true)
+    return
+  }
+  if (job.processedDays >= job.totalDays || job.index >= job.dates.length) {
+    finishCameraScanJob(job)
+    return
+  }
+  if (job.status === 'paused')
+    return
+  updateCameraScanMessage(job)
+  continueCameraScanJob(job)
+}
+
+function continueCameraScanJob(job) {
+  if (job.finishedAt || job.status !== 'running')
+    return
+  while (job.index < job.dates.length) {
+    const dateKey = job.dates[job.index]
+    const row = job.rows.get(dateKey)
+    if (!job.forceAll && cameraDayFresh(row, dateKey, job.todayKey)) {
+      job.emptyStreak = (Number(row?.count) || 0) > 0 ? 0 : job.emptyStreak + 1
+      job.processedDays++
+      job.index++
+      job.updatedAt = Date.now()
+      updateCameraScanPercent(job)
+      if (job.emptyStreak >= CAMERA_EMPTY_DAYS_LIMIT) {
+        finishCameraScanJob(job, true)
+        return
+      }
+      continue
+    }
+    launchCameraDayProcess(job, dateKey)
+    return
+  }
+  finishCameraScanJob(job)
+}
+
+function ensureCameraScanJob(rawSource, year, startKey, endKey, todayKey, forceAll = false) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  const streams = readStoredConfig()?.streams || []
+  const streamIndex = streams.findIndex(stream => stream.source === source)
+  if (streamIndex < 0)
+    throw new RelayError(404, 'Stream not found in config')
+  const key = cameraJobKey(source, year)
+  const existing = cameraListJobs.get(key)
+  if (existing && (existing.status === 'running' || existing.status === 'paused'))
+    return existing
+  if (cameraListJobs.size >= 50) {
+    for (const [jobKey, oldJob] of cameraListJobs) {
+      if (oldJob.finishedAt && Date.now() - oldJob.finishedAt > 10 * 60 * 1000)
+        cameraListJobs.delete(jobKey)
+    }
+  }
+  const rows = readCameraDayRows(source, startKey, endKey)
+  const dates = buildCameraScanDates(year, todayKey)
+  const hasStale = forceAll || dates.some(dateKey => !cameraDayFresh(rows.get(dateKey), dateKey, todayKey))
+  if (!hasStale)
+    return existing && existing.status === 'done' ? existing : null
+  const credentials = parseArchiveSourceCredentials(source)
+  const job = {
+    key,
+    source,
+    credentials,
+    year,
+    cameraNumber: streamIndex + 1,
+    status: 'running',
+    phase: 'listing',
+    percent: 0,
+    count: sumCameraDayRows(rows),
+    activeDate: null,
+    dayPercent: 0,
+    dayCount: 0,
+    emptyStreak: 0,
+    processedDays: 0,
+    totalDays: dates.length,
+    rows,
+    dates,
+    index: 0,
+    todayKey,
+    forceAll,
+    message: `Checking camera #${streamIndex + 1} for ${year}…`,
+    lastProgressMessage: '',
+    error: null,
+    startedAt: Date.now(),
+    updatedAt: Date.now(),
+    finishedAt: null,
+    proc: null,
+    timer: null,
+    stdout: '',
+    stderr: '',
+    activeResult: null,
+  }
+  job.lastProgressMessage = job.message
+  cameraListJobs.set(key, job)
+  continueCameraScanJob(job)
+  return job
+}
+
+function getCameraCalendarState(rawSource, startKey, endKey, year, todayKey) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  const job = ensureCameraScanJob(source, year, startKey, endKey, todayKey)
+  const rows = readCameraDayRows(source, startKey, endKey)
+  const cameraDays = []
+  let totalClips = 0
+  for (const [date, row] of rows) {
+    if (date < startKey || date > endKey)
+      continue
+    const clipCount = Number(row.count) || 0
+    if (clipCount <= 0)
+      continue
+    cameraDays.push({
+      date,
+      clipCount,
+      durationMs: Number(row.durationMs) || 0,
+      maxVideo: null,
+      maxAudio: null,
+    })
+    totalClips += clipCount
+  }
+  cameraDays.sort((a, b) => a.date.localeCompare(b.date))
+  return { days: cameraDays, totalClips, job }
+}
+
+function controlCameraListJob(rawSource, rawYear, action, rawToday) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  if (!Number.isInteger(year) || year < 2000 || year > 2100)
+    throw new RelayError(400, 'Invalid year')
+  if (action === 'rescan') {
+    const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
+      ? rawToday
+      : formatUtcDateKey(new Date())
+    const job = ensureCameraScanJob(source, year, `${year}-01-01`, `${year}-12-31`, today, true)
+    if (!job)
+      throw new RelayError(500, 'Cannot start camera rescan')
+    return publicCameraListJob(job)
+  }
+  if (action !== 'pause' && action !== 'resume')
+    throw new RelayError(400, 'Invalid action')
+  const job = cameraListJobs.get(cameraJobKey(source, year))
+  if (!job)
+    throw new RelayError(404, 'No camera listing job')
+  if (action === 'pause') {
+    if (job.status !== 'running')
+      return publicCameraListJob(job)
+    if (job.timer) {
+      clearTimeout(job.timer)
+      job.timer = null
+    }
+    if (job.proc) {
+      try {
+        job.proc.kill('SIGSTOP')
+      }
+      catch {}
+    }
+    job.status = 'paused'
+    job.updatedAt = Date.now()
+    job.message = job.activeDate
+      ? `Paused — ${job.activeDate} · ${job.dayPercent}% (${job.processedDays}/${job.totalDays} days)`
+      : `Paused — ${job.processedDays}/${job.totalDays} days`
+    return publicCameraListJob(job)
+  }
+  if (job.status !== 'paused')
+    return publicCameraListJob(job)
+  job.status = 'running'
+  job.updatedAt = Date.now()
+  if (job.proc) {
+    job.message = job.lastProgressMessage || `Checking camera #${job.cameraNumber}…`
+    try {
+      job.proc.kill('SIGCONT')
+    }
+    catch {}
+    armCameraDayTimeout(job)
+  }
+  else {
+    updateCameraScanMessage(job)
+    continueCameraScanJob(job)
+  }
+  return publicCameraListJob(job)
+}
+
+function publicComputerDownloadJob(job) {
+  return {
+    status: job.status,
+    phase: job.phase,
+    percent: job.percent,
+    activeDate: job.activeDate,
+    dayTotal: job.dayTotal,
+    dayIndex: job.dayIndex,
+    dayProcessed: job.dayProcessed,
+    dayFailed: job.dayFailed,
+    processedDays: job.processedDays,
+    totalDays: job.totalDays,
+    cameraNumber: job.cameraNumber,
+    year: job.year,
+    message: job.message,
+    error: job.error,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+  }
+}
+
+function getComputerDownloadJob(rawSource, rawYear) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source || !Number.isInteger(year))
+    return null
+  return computerDownloadJobs.get(cameraJobKey(source, year)) || null
+}
+
+function computerDownloadMessage(job) {
+  if (job.status === 'paused')
+    return
+  if (job.status === 'done') {
+    if (job.stoppedEarly)
+      job.message = `No recordings for ${CAMERA_EMPTY_DAYS_LIMIT} days — stopped downloading camera #${job.cameraNumber} for ${job.year}`
+    else
+      job.message = `Camera #${job.cameraNumber}: download finished for ${job.year}`
+    job.lastProgressMessage = job.message
+    return
+  }
+  if (job.status === 'error') {
+    job.message = `Download failed: ${job.error}`
+    job.lastProgressMessage = job.message
+    return
+  }
+  if (!job.activeDate) {
+    job.message = `Preparing download from camera #${job.cameraNumber} for ${job.year}…`
+  }
+  else if (job.dayTotal > 0) {
+    const phase = job.phase === 'transcoding'
+      ? 'transcoding'
+      : job.phase === 'downloading'
+        ? 'downloading'
+        : job.phase === 'done' || job.phase === 'item-done'
+          ? 'done'
+          : job.phase || 'listing'
+    const position = phase === 'done'
+      ? `${job.dayProcessed}/${job.dayTotal}`
+      : `${Math.max(1, job.dayIndex)}/${job.dayTotal}`
+    job.message = `${job.activeDate} · ${position} · ${phase}`
+  }
+  else {
+    job.message = `${job.activeDate} · checking camera`
+  }
+  job.lastProgressMessage = job.message
+}
+
+function updateComputerDayPercent(job) {
+  if (job.dayTotal <= 0) {
+    job.percent = 0
+    return
+  }
+  if (job.phase === 'done') {
+    job.percent = 100
+    return
+  }
+  if (job.phase === 'item-done') {
+    job.percent = Math.max(0, Math.min(99, Math.round((job.dayProcessed / job.dayTotal) * 100)))
+    return
+  }
+  if (job.phase === 'downloading' || job.phase === 'transcoding') {
+    const index = Math.max(1, job.dayIndex || 1)
+    job.percent = Math.max(1, Math.min(99, Math.round(((index - 0.5) / job.dayTotal) * 100)))
+    return
+  }
+  job.percent = 0
+}
+
+function updateComputerDownloadProgress(job, data) {
+  if (!data || typeof data !== 'object')
+    return
+  const num = value => (value === undefined || value === null ? null : Number(value))
+  const total = num(data.total)
+  const processed = num(data.processed)
+  const index = num(data.index)
+  const failed = num(data.failed)
+  if (total !== null && Number.isFinite(total))
+    job.dayTotal = Math.max(0, total)
+  if (processed !== null && Number.isFinite(processed))
+    job.dayProcessed = Math.max(0, processed)
+  if (index !== null && Number.isFinite(index))
+    job.dayIndex = Math.max(0, index)
+  if (failed !== null && Number.isFinite(failed))
+    job.dayFailed = Math.max(0, failed)
+  const phase = typeof data.phase === 'string' ? data.phase : job.phase
+  job.phase = phase
+  if (phase === 'done')
+    job.dayFinished = true
+  if (phase === 'error')
+    job.scriptError = typeof data.error === 'string' ? data.error : 'Archive error'
+  job.updatedAt = Date.now()
+  updateComputerDayPercent(job)
+  if (job.status !== 'paused')
+    computerDownloadMessage(job)
+  if (phase === 'item-done')
+    invalidateArchiveCache()
+}
+
+function processComputerStdout(job, chunk) {
+  job.stdout += chunk
+  for (;;) {
+    const index = job.stdout.indexOf('\n')
+    if (index < 0)
+      break
+    const line = job.stdout.slice(0, index).trim()
+    job.stdout = job.stdout.slice(index + 1)
+    processComputerLine(job, line)
+  }
+}
+
+function processComputerLine(job, line) {
+  if (!line.startsWith('PROGRESS:'))
+    return
+  try {
+    updateComputerDownloadProgress(job, JSON.parse(line.slice(9)))
+  }
+  catch {}
+}
+
+function signalComputerProcess(proc, signal) {
+  if (!proc || proc.exitCode !== null)
+    return
+  try {
+    if (process.platform !== 'win32' && proc.pid)
+      process.kill(-proc.pid, signal)
+    else
+      proc.kill(signal)
+  }
+  catch {
+    try {
+      proc.kill(signal)
+    }
+    catch {}
+  }
+}
+
+function armComputerDownloadTimeout(job) {
+  if (job.timer)
+    clearTimeout(job.timer)
+  job.timer = setTimeout(() => {
+    job.timer = null
+    if (job.proc)
+      signalComputerProcess(job.proc, 'SIGTERM')
+    failComputerDownloadJob(job, 'Download timed out')
+  }, 60 * 60 * 1000)
+  job.timer.unref?.()
+}
+
+function failComputerDownloadJob(job, message) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  job.finishedAt = Date.now()
+  job.status = 'error'
+  job.phase = 'error'
+  job.error = message || 'Download failed'
+  job.activeDate = null
+  job.percent = 0
+  computerDownloadMessage(job)
+}
+
+function finishComputerDownloadJob(job, stoppedEarly = false) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  job.status = 'done'
+  job.phase = 'done'
+  job.activeDate = null
+  job.percent = 100
+  job.stoppedEarly = stoppedEarly
+  job.finishedAt = Date.now()
+  invalidateArchiveCache()
+  computerDownloadMessage(job)
+}
+
+function completeComputerDay(job, code, stderrMessage) {
+  if (job.finishedAt)
+    return
+  if (job.timer) {
+    clearTimeout(job.timer)
+    job.timer = null
+  }
+  job.proc = null
+  if (job.scriptError || (!job.dayFinished && code !== 0)) {
+    failComputerDownloadJob(job, job.scriptError || stderrMessage || (code !== 0 ? `exit code ${code}` : 'Download failed'))
+    return
+  }
+  const dayTotal = job.dayTotal
+  job.emptyStreak = dayTotal > 0 ? 0 : job.emptyStreak + 1
+  job.processedDays++
+  job.index++
+  job.activeDate = null
+  job.dayTotal = 0
+  job.dayIndex = 0
+  job.dayProcessed = 0
+  job.dayFailed = 0
+  job.percent = 0
+  job.updatedAt = Date.now()
+  invalidateArchiveCache()
+  if (job.emptyStreak >= CAMERA_EMPTY_DAYS_LIMIT) {
+    finishComputerDownloadJob(job, true)
+    return
+  }
+  if (job.processedDays >= job.totalDays || job.index >= job.dates.length) {
+    finishComputerDownloadJob(job)
+    return
+  }
+  if (job.status === 'paused')
+    return
+  continueComputerDownloadJob(job)
+}
+
+function launchComputerDownloadDay(job, dateKey) {
+  job.activeDate = dateKey
+  job.phase = 'listing'
+  job.percent = 0
+  job.dayTotal = 0
+  job.dayIndex = 0
+  job.dayProcessed = 0
+  job.dayFailed = 0
+  job.dayFinished = false
+  job.scriptError = null
+  job.stdout = ''
+  job.stderr = ''
+  job.updatedAt = Date.now()
+  computerDownloadMessage(job)
+  let proc
+  try {
+    proc = spawn(PYTHON_BIN, [
+      ARCHIVE_SCRIPT,
+      '--start',
+      `${dateKey} 00:00:00`,
+      '--end',
+      `${dateKey} 23:59:59`,
+      '--host',
+      job.credentials.host,
+      '--user',
+      job.credentials.user,
+      '--camera',
+      String(job.cameraNumber),
+    ], {
+      cwd: path.join(APP_ROOT, 'python-dvr'),
+      env: {
+        ...process.env,
+        DVR_PASSWORD: job.credentials.password,
+        OUTPUT_DIR: RECORDINGS_DIR,
+        PYTHONUNBUFFERED: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+    })
+  }
+  catch (err) {
+    failComputerDownloadJob(job, `Cannot start Python: ${err.message}`)
+    return
+  }
+  job.proc = proc
+  proc.stdout.setEncoding('utf8')
+  proc.stderr.setEncoding('utf8')
+  proc.stdout.on('data', chunk => processComputerStdout(job, String(chunk)))
+  proc.stderr.on('data', (chunk) => {
+    job.stderr = (job.stderr + String(chunk)).slice(-4000)
+  })
+  proc.on('error', (err) => {
+    if (!job.finishedAt)
+      failComputerDownloadJob(job, err.code === 'ENOENT' ? 'python3 not found in the app container' : err.message)
+  })
+  proc.on('close', (code) => {
+    if (job.finishedAt)
+      return
+    const rest = job.stdout.trim()
+    if (rest)
+      processComputerLine(job, rest)
+    job.stdout = ''
+    const lines = job.stderr.trim().split(/\r?\n/).filter(Boolean)
+    completeComputerDay(job, code, lines[lines.length - 1] || '')
+  })
+  armComputerDownloadTimeout(job)
+}
+
+function continueComputerDownloadJob(job) {
+  if (job.finishedAt || job.status !== 'running')
+    return
+  if (job.index >= job.dates.length) {
+    finishComputerDownloadJob(job)
+    return
+  }
+  launchComputerDownloadDay(job, job.dates[job.index])
+}
+
+function controlComputerDownloadJob(rawSource, rawYear, action, rawToday) {
+  const source = typeof rawSource === 'string' ? rawSource.trim() : ''
+  const year = Number(rawYear)
+  if (!source)
+    throw new RelayError(400, 'Select a stream first')
+  if (!Number.isInteger(year) || year < 2000 || year > 2100)
+    throw new RelayError(400, 'Invalid year')
+  if (action !== 'start' && action !== 'pause' && action !== 'resume')
+    throw new RelayError(400, 'Invalid action')
+  const key = cameraJobKey(source, year)
+  if (action === 'start') {
+    const streams = readStoredConfig()?.streams || []
+    const streamIndex = streams.findIndex(stream => stream.source === source)
+    if (streamIndex < 0)
+      throw new RelayError(404, 'Stream not found in config')
+    const existing = computerDownloadJobs.get(key)
+    if (existing && (existing.status === 'running' || existing.status === 'paused'))
+      return publicComputerDownloadJob(existing)
+    const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
+      ? rawToday
+      : formatUtcDateKey(new Date())
+    const dates = buildCameraScanDates(year, today)
+    const credentials = parseArchiveSourceCredentials(source)
+    const job = {
+      key,
+      source,
+      credentials,
+      year,
+      cameraNumber: streamIndex + 1,
+      status: 'running',
+      phase: 'idle',
+      percent: 0,
+      activeDate: null,
+      dayTotal: 0,
+      dayIndex: 0,
+      dayProcessed: 0,
+      dayFailed: 0,
+      processedDays: 0,
+      totalDays: dates.length,
+      emptyStreak: 0,
+      dates,
+      index: 0,
+      message: `Preparing download from camera #${streamIndex + 1} for ${year}…`,
+      lastProgressMessage: '',
+      error: null,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      finishedAt: null,
+      stoppedEarly: false,
+      proc: null,
+      timer: null,
+      stdout: '',
+      stderr: '',
+      dayFinished: false,
+      scriptError: null,
+    }
+    job.lastProgressMessage = job.message
+    computerDownloadJobs.set(key, job)
+    continueComputerDownloadJob(job)
+    return publicComputerDownloadJob(job)
+  }
+  const job = computerDownloadJobs.get(key)
+  if (!job)
+    throw new RelayError(404, 'No computer download job')
+  if (action === 'pause') {
+    if (job.status !== 'running')
+      return publicComputerDownloadJob(job)
+    if (job.timer) {
+      clearTimeout(job.timer)
+      job.timer = null
+    }
+    if (job.proc)
+      signalComputerProcess(job.proc, 'SIGSTOP')
+    job.status = 'paused'
+    job.updatedAt = Date.now()
+    const progress = job.dayTotal > 0
+      ? `${job.activeDate || ''} · ${Math.max(1, job.dayIndex)}/${job.dayTotal} · ${job.phase}`
+      : `${job.activeDate || ''} · paused`
+    job.message = `Paused — ${progress}`
+    return publicComputerDownloadJob(job)
+  }
+  if (job.status !== 'paused')
+    return publicComputerDownloadJob(job)
+  job.status = 'running'
+  job.updatedAt = Date.now()
+  if (job.proc) {
+    job.message = job.lastProgressMessage || `Resuming download…`
+    if (job.proc)
+      signalComputerProcess(job.proc, 'SIGCONT')
+    armComputerDownloadTimeout(job)
+  }
+  else {
+    computerDownloadMessage(job)
+    continueComputerDownloadJob(job)
+  }
+  return publicComputerDownloadJob(job)
+}
 function archiveJobKey(source, date) {
   return `${source}\u0000${date}`
 }
@@ -2482,7 +3443,45 @@ async function getCalendarSummary(rawSource, query = {}) {
   const rawOffset = Number(query?.tzOffset)
   const tzOffset = Number.isFinite(rawOffset) ? Math.min(840, Math.max(-840, Math.round(rawOffset))) : 0
   const offsetMs = tzOffset * 60 * 1000
+  const target = query?.target === 'camera' ? 'camera' : query?.target === 'cloud' ? 'cloud' : 'computer'
   const dayKey = dayIndex => new Date(dayIndex * 86400000).toISOString().slice(0, 10)
+  if (target === 'camera') {
+    const localFrom = new Date(from - offsetMs)
+    const localTo = new Date(to - 1 - offsetMs)
+    const startKey = formatUtcDateKey(localFrom)
+    const endKey = formatUtcDateKey(localTo)
+    const year = localFrom.getUTCFullYear()
+    const todayKey = formatUtcDateKey(new Date(now - offsetMs))
+    const state = getCameraCalendarState(source, startKey, endKey, year, todayKey)
+    const cameraJob = state.job ? publicCameraListJob(state.job) : null
+    const pending = Boolean(state.job && (state.job.status === 'running' || state.job.status === 'paused'))
+    return {
+      source,
+      from,
+      to,
+      tzOffset,
+      now,
+      target,
+      retentionDays: 36500,
+      totalClips: state.totalClips,
+      days: state.days,
+      pending,
+      cameraJob,
+    }
+  }
+  if (target === 'cloud') {
+    return {
+      source,
+      from,
+      to,
+      tzOffset,
+      now,
+      target,
+      retentionDays: 36500,
+      totalClips: 0,
+      days: [],
+    }
+  }
   const days = new Map()
   const ensureDay = (key) => {
     let entry = days.get(key)
@@ -2516,15 +3515,19 @@ async function getCalendarSummary(rawSource, query = {}) {
         entry.maxAudio = Math.max(entry.maxAudio ?? -Infinity, row.audio)
     }
   }
+  const computerYear = new Date(from - offsetMs).getUTCFullYear()
+  const computerJob = getComputerDownloadJob(source, computerYear)
   return {
     source,
     from,
     to,
     tzOffset,
     now,
+    target,
     retentionDays: 36500,
     totalClips,
     days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    downloadJob: computerJob ? publicComputerDownloadJob(computerJob) : null,
   }
 }
 
@@ -3000,6 +4003,20 @@ export async function handleRelayRequest(req, res) {
     const source = parsedUrl.searchParams.get('source') || ''
     const date = parsedUrl.searchParams.get('date') || ''
     sendJson(res, 200, { job: getArchiveJob(source, date) })
+    return true
+  }
+
+  if (pathname === '/api/archive/camera/control' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, { job: controlCameraListJob(body?.source, body?.year, body?.action, body?.today) })
+    return true
+  }
+
+  if (pathname === '/api/archive/computer/control' && method === 'POST') {
+    const body = await readJsonBody(req)
+    await monitorReady
+    sendJson(res, 200, { job: controlComputerDownloadJob(body?.source, body?.year, body?.action, body?.today) })
     return true
   }
 

@@ -33,28 +33,41 @@ interface ClipEvent {
   videoUrl: string
 }
 
-interface ArchiveJob {
-  date: string
-  cameraFolder: string
-  cameraNumber: number
-  status: 'running' | 'done' | 'error'
+interface CameraListJob {
+  status: 'running' | 'paused' | 'done' | 'error'
   phase: string
-  index: number
-  total: number
-  processed: number
-  failed: number
   percent: number
+  count: number
+  cameraNumber: number
+  year: number
+  activeDate: string | null
+  dayPercent: number
+  dayCount: number
+  processedDays: number
+  totalDays: number
   message: string
   error: string | null
   startedAt: number
   finishedAt: number | null
 }
 
-interface ArchivePrompt {
-  source: string
-  date: string
+interface ComputerDownloadJob {
+  status: 'running' | 'paused' | 'done' | 'error'
+  phase: string
+  percent: number
+  activeDate: string | null
+  dayTotal: number
+  dayIndex: number
+  dayProcessed: number
+  dayFailed: number
+  processedDays: number
+  totalDays: number
   cameraNumber: number
-  label: string
+  year: number
+  message: string
+  error: string | null
+  startedAt: number
+  finishedAt: number | null
 }
 
 const CAL_CELL = 8
@@ -64,9 +77,9 @@ const CAL_WEEKDAY_GAP = 10
 const MIN_CAL_CELL = 4
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const ARCHIVE_TARGETS = [
-  { value: 'camera', label: 'Camera', icon: 'i-carbon-camera', activeClass: 'bg-teal-600/15 text-teal-700 dark:text-teal-300' },
-  { value: 'computer', label: 'Computer', icon: 'i-carbon-laptop', activeClass: 'bg-blue-600/15 text-blue-700 dark:text-blue-300' },
-  { value: 'cloud', label: 'Cloud', icon: 'i-carbon-cloud', activeClass: 'bg-violet-600/15 text-violet-700 dark:text-violet-300', disabled: true },
+  { value: 'camera', label: 'Camera', icon: 'i-carbon-camera', activeClass: 'bg-green-600/15 text-green-700 dark:text-green-300', color: '34, 197, 94' },
+  { value: 'computer', label: 'Computer', icon: 'i-carbon-laptop', activeClass: 'bg-blue-600/15 text-blue-700 dark:text-blue-300', color: '59, 130, 246' },
+  { value: 'cloud', label: 'Cloud', icon: 'i-carbon-cloud', activeClass: 'bg-violet-600/15 text-violet-700 dark:text-violet-300', color: '139, 92, 246' },
 ] as const
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CALENDAR_POLL_MS = 30_000
@@ -82,6 +95,13 @@ const yearMenuOpen = ref(false)
 const streamMenuOpen = ref(false)
 const filterKey = ref('')
 const archiveTarget = ref<typeof ARCHIVE_TARGETS[number]['value']>('camera')
+const webdavEndpoint = computed(() => store.data.endpoints.find(endpoint => endpoint.type === 'webdav'))
+const cloudEnabled = computed(() => Boolean(webdavEndpoint.value?.enabled && webdavEndpoint.value.url.trim()))
+const archiveTargets = computed(() => ARCHIVE_TARGETS.map(target => ({
+  ...target,
+  disabled: target.value === 'cloud' && !cloudEnabled.value,
+})))
+const archiveTargetInfo = computed(() => ARCHIVE_TARGETS.find(target => target.value === archiveTarget.value) ?? ARCHIVE_TARGETS[1])
 const calendarDays = ref<Record<string, CalendarDay>>({})
 const calendarRetentionDays = ref(30)
 const calendarError = ref('')
@@ -93,9 +113,10 @@ const transcodeSelectedEvent = ref(false)
 const eventVideoEl = ref<HTMLVideoElement | null>(null)
 const thumbFailed = ref<Record<string, boolean>>({})
 const deletingIds = ref<Record<string, boolean>>({})
-const archiveJob = ref<ArchiveJob | null>(null)
-const archivePrompt = ref<ArchivePrompt | null>(null)
-const archiveJobError = ref('')
+const cameraJob = ref<CameraListJob | null>(null)
+const computerJob = ref<ComputerDownloadJob | null>(null)
+const calendarLoaded = ref(false)
+const calendarTotalClips = ref(0)
 const periodDialogOpen = ref(false)
 const periodConfirm = ref(false)
 const periodBusy = ref(false)
@@ -112,8 +133,7 @@ let calendarRequest = 0
 let eventsRequest = 0
 let calendarTimer: ReturnType<typeof setInterval> | null = null
 let eventsTimer: ReturnType<typeof setInterval> | null = null
-let archiveStatusTimer: ReturnType<typeof setInterval> | null = null
-let archiveStatusRequest = 0
+let cameraStatusTimer: ReturnType<typeof setInterval> | null = null
 let calendarResizeObserver: ResizeObserver | null = null
 
 function pad2(value: number) {
@@ -151,9 +171,22 @@ function formatDateWithWeekday(key: string) {
   })
 }
 
-function formatPromptDate(key: string) {
+function formatTooltipDate(key: string) {
   const d = new Date(dateKeyToMs(key))
-  return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`
+  const weekday = d.toLocaleDateString('en-US', { weekday: 'short' })
+  return `${d.getDate()} ${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}, ${weekday}`
+}
+
+function formatDurationCompact(ms: number) {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (hours > 0)
+    return `${hours}h ${minutes}m`
+  if (minutes > 0)
+    return `${minutes}m ${seconds}s`
+  return `${seconds}s`
 }
 
 function formatTime(ts: number, seconds = true) {
@@ -197,10 +230,6 @@ const filterSource = computed(() => filterStreamOption.value?.source ?? '')
 const filterLabel = computed(() => {
   return filterStreamOption.value?.label || 'Stream'
 })
-const archivePromptLabel = computed(() => {
-  const prompt = archivePrompt.value
-  return prompt ? `request to device on ${formatPromptDate(prompt.date)}` : ''
-})
 const selectedDayStart = computed(() => dateKeyToMs(selectedDateKey.value))
 const selectedDayEnd = computed(() => nextDateKeyMs(selectedDateKey.value))
 
@@ -214,6 +243,40 @@ const calendarMaxClipCount = computed(() => {
   for (const day of Object.values(calendarDays.value))
     max = Math.max(max, day.clipCount)
   return max
+})
+
+const currentJob = computed(() => {
+  if (archiveTarget.value === 'camera')
+    return cameraJob.value
+  if (archiveTarget.value === 'computer')
+    return computerJob.value
+  return null
+})
+const currentJobPaused = computed(() => currentJob.value?.status === 'paused')
+const currentJobActive = computed(() => currentJob.value?.status === 'running' || currentJob.value?.status === 'paused')
+const calendarProgressPercent = computed(() => {
+  const job = currentJob.value
+  if (job)
+    return job.status === 'error' ? 0 : Math.min(100, Math.max(0, Math.round(job.percent || 0)))
+  if (calendarLoaded.value && !calendarError.value)
+    return 100
+  return 0
+})
+const calendarProgressFill = computed(() => currentJobActive.value ? `rgb(${archiveTargetInfo.value.color})` : 'rgba(148, 163, 184, 0.38)')
+const showCalendarProgressText = computed(() => Boolean(currentJob.value && (currentJobActive.value || currentJob.value.status === 'error')))
+const calendarProgressText = computed(() => {
+  const job = currentJob.value
+  if (job)
+    return job.message
+  if (calendarError.value)
+    return `${archiveTargetInfo.value.label} data unavailable`
+  if (calendarLoaded.value) {
+    const label = archiveTargetInfo.value.label
+    const count = calendarTotalClips.value
+    const unit = archiveTarget.value === 'camera' ? 'recording' : archiveTarget.value === 'cloud' ? 'file' : 'clip'
+    return `${label}: ${count} ${unit}${count === 1 ? '' : 's'} for ${selectedYear.value}`
+  }
+  return 'Ready'
 })
 
 const calendarWeeks = computed(() => {
@@ -353,25 +416,20 @@ function calendarCellStyle(cell: CalendarCell) {
   const max = Math.max(1, calendarMaxClipCount.value)
   const ratio = Math.min(1, day.clipCount / max)
   const alpha = 0.3 + ratio * 0.7
+  const rgb = archiveTargetInfo.value.color
   return {
-    backgroundImage: `linear-gradient(0deg, rgba(20, 184, 166, ${alpha.toFixed(2)}), rgba(20, 184, 166, ${alpha.toFixed(2)}))`,
+    backgroundImage: `linear-gradient(0deg, rgba(${rgb}, ${alpha.toFixed(2)}), rgba(${rgb}, ${alpha.toFixed(2)}))`,
   }
 }
 
-function calendarCellProgress(cell: CalendarCell) {
-  const job = archiveJob.value
-  if (!job || job.status !== 'running' || job.date !== cell.key)
-    return null
-  return Math.min(100, Math.max(0, job.percent))
-}
-
-function calendarCellProgressStyle(cell: CalendarCell) {
-  const progress = calendarCellProgress(cell)
-  if (progress === null)
-    return null
-  return {
-    background: `conic-gradient(#14b8a6 ${progress}%, rgba(148, 163, 184, 0.35) 0%)`,
-  }
+function calendarCellProcessingState(cell: CalendarCell) {
+  const camera = cameraJob.value
+  if (archiveTarget.value === 'camera' && camera && camera.activeDate === cell.key && (camera.status === 'running' || camera.status === 'paused'))
+    return camera.status
+  const computer = computerJob.value
+  if (archiveTarget.value === 'computer' && computer && computer.activeDate === cell.key && (computer.status === 'running' || computer.status === 'paused'))
+    return computer.status
+  return null
 }
 
 function isFutureCell(cell: CalendarCell) {
@@ -398,8 +456,8 @@ function calendarCellTitle(cell: CalendarCell) {
   const day = calendarDays.value[cell.key]
   const clips = day?.clipCount ?? 0
   const duration = formatDuration(day?.durationMs ?? 0)
-  const maxVideo = typeof day?.maxVideo === 'number' ? `${day.maxVideo.toFixed(1)}%` : 'no data'
-  return `${formatDateWithWeekday(cell.key)} · ${clips} clip${clips === 1 ? '' : 's'} · ${duration} · max video ${maxVideo}`
+  const maxVideo = typeof day?.maxVideo === 'number' ? ` · max video ${day.maxVideo.toFixed(1)}%` : ''
+  return `${formatDateWithWeekday(cell.key)} · ${clips} clip${clips === 1 ? '' : 's'} on ${archiveTargetInfo.value.label} · ${duration}${archiveTarget.value === 'computer' ? maxVideo : ''}`
 }
 
 function onCalendarCellEnter(cell: CalendarCell, event: MouseEvent | FocusEvent) {
@@ -427,17 +485,6 @@ function onCalendarCellLeave() {
   calendarHover.value = null
 }
 
-function restoreArchivePromptForCurrent() {
-  if (!filterSource.value || !filterStreamOption.value)
-    return
-  archivePrompt.value = {
-    source: filterSource.value,
-    date: selectedDateKey.value,
-    cameraNumber: Number(filterStreamOption.value.value) + 1,
-    label: filterStreamOption.value.label,
-  }
-}
-
 function selectDay(cell: CalendarCell) {
   calendarHover.value = null
   yearMenuOpen.value = false
@@ -446,16 +493,6 @@ function selectDay(cell: CalendarCell) {
     return
   if (cell.key !== selectedDateKey.value)
     selectedDateKey.value = cell.key
-  if (filterSource.value && filterStreamOption.value) {
-    archiveJob.value = null
-    archiveJobError.value = ''
-    archivePrompt.value = {
-      source: filterSource.value,
-      date: cell.key,
-      cameraNumber: Number(filterStreamOption.value.value) + 1,
-      label: filterStreamOption.value.label,
-    }
-  }
 }
 
 function toggleYearMenu() {
@@ -515,6 +552,7 @@ async function fetchCalendar() {
         from,
         to,
         tzOffset,
+        target: archiveTarget.value,
       }),
     })
     if (!res.ok)
@@ -522,6 +560,12 @@ async function fetchCalendar() {
     const data = await res.json()
     if (my !== calendarRequest)
       return
+    const nextJob = data?.cameraJob || null
+    if (JSON.stringify(nextJob) !== JSON.stringify(cameraJob.value))
+      cameraJob.value = nextJob
+    const nextDownloadJob = data?.downloadJob || null
+    if (JSON.stringify(nextDownloadJob) !== JSON.stringify(computerJob.value))
+      computerJob.value = nextDownloadJob
     const map: Record<string, CalendarDay> = {}
     for (const day of data?.days || []) {
       if (day?.date)
@@ -530,11 +574,14 @@ async function fetchCalendar() {
     if (JSON.stringify(map) !== JSON.stringify(calendarDays.value))
       calendarDays.value = map
     calendarRetentionDays.value = Number(data?.retentionDays) || 30
+    calendarTotalClips.value = Number(data?.totalClips) || 0
+    calendarLoaded.value = data?.pending !== true && data?.cameraJob?.status !== 'error'
     calendarError.value = ''
   }
   catch (e) {
     if (my !== calendarRequest)
       return
+    calendarLoaded.value = false
     calendarError.value = e instanceof Error ? e.message : 'Request failed'
     calendarDays.value = {}
   }
@@ -568,120 +615,108 @@ async function fetchEvents() {
   }
 }
 
-async function fetchArchiveStatus() {
+async function rescanCamera() {
   const source = filterSource.value
-  const date = selectedDateKey.value
-  const my = ++archiveStatusRequest
-  if (!source) {
-    archiveJob.value = null
-    archiveJobError.value = ''
+  if (!source || archiveTarget.value !== 'camera')
     return
-  }
+  const year = selectedYear.value
   try {
-    const params = new URLSearchParams({ source, date })
-    const res = await fetch(`/api/archive/status?${params.toString()}`)
-    if (!res.ok)
-      return
-    const data = await res.json()
-    if (my !== archiveStatusRequest || source !== filterSource.value || date !== selectedDateKey.value)
-      return
-    const wasRunning = archiveJob.value?.status === 'running'
-    const job = data?.job || null
-    if (!job) {
-      if (wasRunning) {
-        await Promise.all([fetchCalendar(), fetchEvents()])
-        restoreArchivePromptForCurrent()
-      }
-      archiveJob.value = null
-      archiveJobError.value = ''
-      return
-    }
-    if (job.status === 'running') {
-      if (JSON.stringify(job) !== JSON.stringify(archiveJob.value))
-        archiveJob.value = job
-      archiveJobError.value = ''
-      return
-    }
-    if (wasRunning) {
-      await Promise.all([fetchCalendar(), fetchEvents()])
-      restoreArchivePromptForCurrent()
-    }
-    archiveJob.value = null
-    archiveJobError.value = job.status === 'error' ? (job.error || 'Archive download failed') : ''
-  }
-  catch {}
-}
-
-async function stopArchiveDownload() {
-  const source = filterSource.value
-  const date = selectedDateKey.value
-  if (!source)
-    return
-  archiveJobError.value = ''
-  try {
-    const res = await fetch('/api/archive/stop', {
+    const res = await fetch('/api/archive/camera/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, date }),
+      body: JSON.stringify({ source, year, action: 'rescan', today: todayKey.value }),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok)
       throw new Error(data?.error || `HTTP ${res.status}`)
-    if (source !== filterSource.value || date !== selectedDateKey.value)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'camera')
       return
-    const job = data?.job || null
-    if (job && job.status === 'running') {
-      archiveJob.value = job
-    }
-    else {
-      archiveJob.value = null
-      await Promise.all([fetchCalendar(), fetchEvents()])
-      restoreArchivePromptForCurrent()
-    }
+    calendarError.value = ''
+    calendarLoaded.value = false
+    if (data?.job)
+      cameraJob.value = data.job
+    void fetchCalendar()
   }
   catch (e) {
-    archiveJobError.value = e instanceof Error ? e.message : 'Failed to stop archive download'
+    calendarError.value = e instanceof Error ? e.message : 'Camera rescan failed'
   }
 }
 
-async function triggerArchiveDownload() {
-  const prompt = archivePrompt.value
-  if (!prompt)
+async function startComputerDownload() {
+  const source = filterSource.value
+  if (!source || archiveTarget.value !== 'computer')
     return
-  const source = prompt.source
-  const dateKey = prompt.date
-  archivePrompt.value = null
-  archiveStatusRequest++
-  archiveJobError.value = ''
+  const year = selectedYear.value
   try {
-    const res = await fetch('/api/archive/download', {
+    const res = await fetch('/api/archive/computer/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, date: dateKey }),
+      body: JSON.stringify({ source, year, action: 'start', today: todayKey.value }),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok)
       throw new Error(data?.error || `HTTP ${res.status}`)
-    if (source !== filterSource.value || dateKey !== selectedDateKey.value)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'computer')
       return
-    const job = data?.job || null
-    if (job && job.status === 'running') {
-      archiveJob.value = job
-    }
-    else if (job && job.status === 'error') {
-      archiveJob.value = null
-      archiveJobError.value = job.error || 'Archive download failed'
-      restoreArchivePromptForCurrent()
-    }
-    else {
-      archiveJob.value = null
-      restoreArchivePromptForCurrent()
-    }
+    calendarError.value = ''
+    if (data?.job)
+      computerJob.value = data.job
+    void fetchCalendar()
   }
   catch (e) {
-    archiveJob.value = null
-    archiveJobError.value = e instanceof Error ? e.message : 'Failed to start archive download'
-    restoreArchivePromptForCurrent()
+    calendarError.value = e instanceof Error ? e.message : 'Cannot start download'
+  }
+}
+
+async function toggleComputerDownload() {
+  const job = computerJob.value
+  const source = filterSource.value
+  if (!job || !source || (job.status !== 'running' && job.status !== 'paused'))
+    return
+  const year = selectedYear.value
+  const action = job.status === 'paused' ? 'resume' : 'pause'
+  try {
+    const res = await fetch('/api/archive/computer/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year, action }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'computer')
+      return
+    if (data?.job)
+      computerJob.value = data.job
+  }
+  catch (e) {
+    calendarError.value = e instanceof Error ? e.message : 'Download control failed'
+  }
+}
+
+async function toggleCameraListing() {
+  const job = cameraJob.value
+  const source = filterSource.value
+  if (!job || !source || (job.status !== 'running' && job.status !== 'paused'))
+    return
+  const year = selectedYear.value
+  const action = job.status === 'paused' ? 'resume' : 'pause'
+  try {
+    const res = await fetch('/api/archive/camera/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year, action }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== 'camera')
+      return
+    if (data?.job)
+      cameraJob.value = data.job
+  }
+  catch (e) {
+    calendarError.value = e instanceof Error ? e.message : 'Camera listing control failed'
   }
 }
 
@@ -806,26 +841,31 @@ watch(streamOptions, (options) => {
     filterKey.value = ''
 }, { immediate: true })
 
-watch([filterSource, selectedYear], () => {
+watch([filterSource, selectedYear, archiveTarget], () => {
   calendarDays.value = {}
   calendarHover.value = null
+  cameraJob.value = null
+  computerJob.value = null
+  calendarLoaded.value = false
+  calendarTotalClips.value = 0
   fetchCalendar()
+})
+
+watch(cloudEnabled, (enabled) => {
+  if (!enabled && archiveTarget.value === 'cloud')
+    archiveTarget.value = 'camera'
 })
 
 watch([filterSource, selectedDateKey], () => {
   calendarHover.value = null
   selectedEvent.value = null
-  if (archivePrompt.value && (archivePrompt.value.source !== filterSource.value || archivePrompt.value.date !== selectedDateKey.value))
-    archivePrompt.value = null
   fetchEvents()
-  void fetchArchiveStatus()
 })
 
 onMounted(() => {
   store.hydrate()
   fetchCalendar()
   fetchEvents()
-  void fetchArchiveStatus()
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
   nextTick(() => {
@@ -843,10 +883,13 @@ onMounted(() => {
     if (!document.hidden)
       fetchEvents()
   }, EVENTS_POLL_MS)
-  archiveStatusTimer = setInterval(() => {
-    if (!document.hidden && archiveJob.value?.status === 'running')
-      void fetchArchiveStatus()
-  }, 1000)
+  cameraStatusTimer = setInterval(() => {
+    if (document.hidden)
+      return
+    const activeJob = archiveTarget.value === 'computer' ? computerJob.value : cameraJob.value
+    if (activeJob?.status === 'running')
+      void fetchCalendar()
+  }, 500)
   document.addEventListener('visibilitychange', onDocumentVisibilityChange)
 })
 
@@ -855,7 +898,6 @@ function onDocumentVisibilityChange() {
     return
   void fetchCalendar()
   void fetchEvents()
-  void fetchArchiveStatus()
 }
 
 onBeforeUnmount(() => {
@@ -867,8 +909,8 @@ onBeforeUnmount(() => {
     clearInterval(calendarTimer)
   if (eventsTimer)
     clearInterval(eventsTimer)
-  if (archiveStatusTimer)
-    clearInterval(archiveStatusTimer)
+  if (cameraStatusTimer)
+    clearInterval(cameraStatusTimer)
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
@@ -948,16 +990,18 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="inline-flex border border-gray-300 dark:border-gray-600" role="group" aria-label="Archive target">
+        <div class="inline-flex items-end border-b border-gray-300 -mb-px dark:border-gray-600" role="tablist" aria-label="Archive target">
           <button
-            v-for="target in ARCHIVE_TARGETS"
+            v-for="target in archiveTargets"
             :key="target.value"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-1 border-r border-gray-300 px-2 py-0.5 text-[10px] disabled:cursor-not-allowed last:border-r-0 dark:border-gray-600 disabled:opacity-40"
-            :class="archiveTarget === target.value ? target.activeClass : 'text-gray-500 enabled:hover:bg-gray-500/10 dark:text-gray-400'"
-            :disabled="'disabled' in target && target.disabled"
-            :aria-pressed="archiveTarget === target.value"
-            :data-tooltip="'disabled' in target && target.disabled ? `${target.label} (not configured)` : target.label"
+            role="tab"
+            class="inline-flex cursor-pointer items-center gap-1 border-b-2 px-2.5 py-1 text-[10px] disabled:cursor-not-allowed disabled:opacity-40"
+            :class="archiveTarget === target.value ? target.activeClass : 'border-transparent text-gray-500 enabled:hover:bg-gray-500/10 dark:text-gray-400'"
+            :style="archiveTarget === target.value ? { borderBottomColor: `rgb(${target.color})` } : undefined"
+            :disabled="target.disabled"
+            :aria-selected="archiveTarget === target.value"
+            :data-tooltip="target.disabled ? `${target.label} (not configured)` : target.label"
             @click="archiveTarget = target.value"
           >
             <span :class="target.icon" class="block text-xs" aria-hidden="true" />
@@ -1015,10 +1059,16 @@ onBeforeUnmount(() => {
                     @blur="onCalendarCellLeave"
                   >
                     <span
-                      v-if="calendarCellProgress(cell) !== null"
+                      v-if="calendarCellProcessingState(cell)"
                       class="calendar-cell-progress"
-                      :style="calendarCellProgressStyle(cell)"
-                    />
+                      aria-hidden="true"
+                    >
+                      <span
+                        class="calendar-cell-dot"
+                        :class="{ 'animate-pulse': calendarCellProcessingState(cell) === 'running' }"
+                        :style="{ background: calendarProgressFill }"
+                      />
+                    </span>
                   </button>
                   <span
                     v-else
@@ -1032,25 +1082,61 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Decorative progress scale styled after the Activity timeline overview slider -->
+      <!-- Calendar recording listing progress -->
       <div class="mt-2 h-2.5 flex items-center gap-2">
-        <div class="relative h-2.5 flex-1 select-none" aria-hidden="true">
+        <div
+          class="relative h-2.5 flex-1 select-none"
+          role="progressbar"
+          aria-label="Calendar recording listing progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(calendarProgressPercent)"
+        >
           <div class="h-full w-full overflow-hidden" style="background: rgba(148, 163, 184, 0.12);">
-            <div class="h-full" style="width: 62%; background: rgba(148, 163, 184, 0.38);" />
+            <div
+              class="h-full transition-all duration-300"
+              :style="{ width: `${calendarProgressPercent}%`, background: calendarProgressFill }"
+            />
           </div>
         </div>
         <button
+          v-if="currentJobActive"
           type="button"
-          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-red-500/50 px-2.5 text-xs text-red-600 leading-none disabled:cursor-not-allowed hover:bg-red-500/10 dark:text-red-400 disabled:opacity-40 disabled:hover:bg-transparent"
-          disabled
-          data-tooltip="Stop"
+          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border px-2.5 text-xs leading-none"
+          :class="currentJobPaused ? 'border-teal-600/50 text-teal-700 hover:bg-teal-600/10 dark:text-teal-300' : 'border-red-500/50 text-red-600 hover:bg-red-500/10 dark:text-red-400'"
+          :data-tooltip="currentJobPaused ? 'Continue' : 'Stop'"
+          @click="archiveTarget === 'computer' ? toggleComputerDownload() : toggleCameraListing()"
         >
-          <span class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
-          Stop
+          <span v-if="currentJobPaused" class="i-carbon-play-filled block text-xs" aria-hidden="true" />
+          <span v-else class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
+          {{ currentJobPaused ? 'Continue' : 'Stop' }}
+        </button>
+        <button
+          v-else-if="archiveTarget === 'camera' && (calendarLoaded || cameraJob)"
+          type="button"
+          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-green-600/50 px-2.5 text-xs text-green-700 leading-none hover:bg-green-600/10 dark:text-green-300"
+          data-tooltip="Rescan camera"
+          @click="rescanCamera"
+        >
+          <span class="i-carbon-renew block text-xs" aria-hidden="true" />
+          Rescan
+        </button>
+        <button
+          v-else-if="archiveTarget === 'computer'"
+          type="button"
+          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-blue-600/50 px-2.5 text-xs text-blue-700 leading-none hover:bg-blue-600/10 dark:text-blue-300"
+          data-tooltip="Download missing recordings from camera"
+          @click="startComputerDownload"
+        >
+          <span class="i-carbon-download block text-xs" aria-hidden="true" />
+          Download
         </button>
       </div>
-      <p class="mt-1 text-left text-[9px] text-gray-500 leading-tight dark:text-gray-400">
-        Some text here ...
+      <p
+        class="mt-1 text-left text-[9px] leading-tight"
+        :class="cameraJob?.status === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'"
+      >
+        {{ showCalendarProgressText ? calendarProgressText : 'Jobs done' }}
       </p>
 
       <div
@@ -1059,52 +1145,11 @@ onBeforeUnmount(() => {
         :style="{ left: `${calendarHover.x}px`, top: `${calendarHover.y + 12}px`, transform: 'translateX(-50%)' }"
       >
         <div class="font-medium">
-          {{ formatDateWithWeekday(calendarHover.cell.key) }}
+          {{ formatTooltipDate(calendarHover.cell.key) }}
         </div>
-        <div>Clips: {{ calendarHover.date?.clipCount ?? 0 }}</div>
-        <div>Duration: {{ formatDuration(calendarHover.date?.durationMs ?? 0) }}</div>
-        <div>Max video: {{ typeof calendarHover.date?.maxVideo === 'number' ? `${calendarHover.date.maxVideo.toFixed(1)}%` : 'no data' }}</div>
-      </div>
-
-      <div
-        v-if="filterSource && (archivePrompt || archiveJob || archiveJobError)"
-        class="mt-3 border-y border-gray-200 py-2 dark:border-gray-700"
-      >
-        <div class="h-10 flex items-center justify-center">
-          <div v-if="archiveJob" class="w-full">
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] leading-none">
-              <span class="truncate font-medium">{{ archiveJob.message || 'Preparing archive download…' }}</span>
-              <span class="text-gray-500 font-mono dark:text-gray-400">{{ archiveJob.percent }}%</span>
-            </div>
-            <div class="mt-1 flex items-center gap-1">
-              <div class="h-2 flex-1 overflow-hidden bg-gray-500/15">
-                <div
-                  class="h-full bg-teal-600 transition-all duration-300"
-                  :class="{ 'animate-pulse': archiveJob.status === 'running' }"
-                  :style="{ width: `${archiveJob.percent}%` }"
-                />
-              </div>
-              <button
-                type="button"
-                class="h-5 shrink-0 cursor-pointer border border-red-500/50 px-2 text-[11px] text-red-600 leading-none hover:bg-red-500/10 dark:text-red-400"
-                @click="stopArchiveDownload"
-              >
-                Stop
-              </button>
-            </div>
-          </div>
-          <button
-            v-else-if="archivePrompt"
-            type="button"
-            class="h-10 w-full cursor-pointer border border-teal-600/50 px-4 text-xs text-teal-700 font-medium hover:bg-teal-600/10 dark:text-teal-300"
-            @click="triggerArchiveDownload"
-          >
-            {{ archivePromptLabel }}
-          </button>
+        <div>
+          {{ calendarHover.date?.clipCount ?? 0 }} video{{ (calendarHover.date?.clipCount ?? 0) === 1 ? '' : 's' }}, {{ formatDurationCompact(calendarHover.date?.durationMs ?? 0) }}
         </div>
-        <p v-if="archiveJobError" class="mt-1 text-red-600 dark:text-red-400">
-          {{ archiveJobError }}
-        </p>
       </div>
     </section>
 
@@ -1364,7 +1409,17 @@ onBeforeUnmount(() => {
 .calendar-cell-progress {
   position: absolute;
   inset: 20%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
+}
+
+.calendar-cell-dot {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
 }
 
 /* .calendar-grid {

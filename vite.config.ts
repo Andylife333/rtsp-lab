@@ -46,7 +46,49 @@ function Relay(): Plugin {
   }
 }
 
-export default defineConfig(({ mode }) => {
+const DEV_SW_CLEANUP = `
+self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    try {
+      if (self.caches) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map(key => caches.delete(key)))
+      }
+    } catch {}
+    try { await self.registration.unregister() } catch {}
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const client of clients) {
+      try { client.navigate(client.url) } catch {}
+    }
+  })())
+})
+`
+
+// Dev server must never keep a production service worker / stale caches on localhost.
+function DevServiceWorkerCleanup(): Plugin {
+  return {
+    name: 'rtsp-dev-service-worker-cleanup',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url || '').split('?')[0]
+        if (pathname === '/sw.js' || pathname === '/dev-sw.js' || pathname === '/registerSW.js' || pathname === '/service-worker.js') {
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.setHeader('Service-Worker-Allowed', '/')
+          res.end(DEV_SW_CLEANUP)
+          return
+        }
+        if (pathname === '/' || pathname.endsWith('.html'))
+          res.setHeader('Cache-Control', 'no-store')
+        next()
+      })
+    },
+  }
+}
+
+export default defineConfig(({ command, mode }) => {
   // Load .env / .env.development / .env.production (all variables, not only VITE_*)
   const env = loadEnv(mode, process.cwd(), '')
   const usePolling = process.env.VITE_WATCH_POLLING === '1' || env.VITE_WATCH_POLLING === '1'
@@ -66,6 +108,7 @@ export default defineConfig(({ mode }) => {
     },
 
     plugins: [
+      ...(command === 'serve' ? [DevServiceWorkerCleanup()] : []),
       Relay(),
 
       // https://github.com/vuejs/router

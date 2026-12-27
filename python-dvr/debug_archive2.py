@@ -1,4 +1,5 @@
 
+from camera_records import find_files
 from dvrip import DVRIPCam
 from getpass import getpass
 from pathlib import Path
@@ -34,9 +35,6 @@ ENV = load_env(Path(__file__).resolve().parent.parent / ".env")
 FPS = os.environ.get("FPS", ENV.get("FPS", "12"))
 OUTPUT_DIR_VALUE = os.environ.get("OUTPUT_DIR", ENV.get("OUTPUT_DIR", ""))
 OUTPUT_DIR = Path(OUTPUT_DIR_VALUE).expanduser() if OUTPUT_DIR_VALUE else None
-
-CODECS = ("h265", "h264", "mpeg4")
-
 
 def emit_progress(phase, **extra):
     payload = {"phase": phase}
@@ -282,14 +280,6 @@ def find_existing_recording(day_dir, folder_name, begin_time, original_name):
         ):
             return child
     return None
-
-
-def find_files(cam, start, end, channel):
-    for codec in CODECS:
-        files = cam.list_local_files(start, end, codec, channel=channel)
-        if files:
-            return codec, files
-    return CODECS[0], []
 
 
 def main():

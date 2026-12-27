@@ -12,9 +12,41 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.26.0'
+export const APP_VERSION = '1.27.0'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.27.0',
+    date: '2026-12-27',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Camera recording index: new list-only Python script python-dvr/list_recordings.py with shared camera_records.py helpers; it only queries camera recordings (with per-page progress) and never downloads files.',
+          'Background per-day camera scan: the Camera tab scans from today backwards one day per request, fills green calendar cells progressively and stores per-day counts in SQLite table camera_days. Cached days are reused (today rechecked every 5 minutes, past days cached for 24 hours), the scan stops after 14 consecutive days without recordings, and Stop/Continue pause/resume the active camera request.',
+          'Rescan button: when the Camera scan is idle/done, the button in the progress row becomes Rescan, which forces a fresh pass from today backwards one day at a time.',
+          'Computer download workflow: the Computer tab shows a Download button next to the progress bar; it runs python-dvr/debug_archive2.py day by day from today backwards for missing recordings. Stop/Continue pause/resume the download, per-day progress is shown as YYYY-MM-DD · 5/7 · downloading|transcoding, blue calendar cells update as clips arrive, and the same 14-empty-days rule stops the scan.',
+          'Calendar tabs: Camera / Computer / Cloud are styled as tabs with green / blue / violet accents; Cloud becomes available when the WebDAV endpoint is enabled; the progress bar uses the active tab colour and the active day cell shows a blinking center dot while it is being processed.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Day hover tooltip now shows 9 Sep 2026, Wed and 13 videos, 3m 33s.',
+          'Removed the old click-day request to device on ... button and archive download progress block from the Calendar; the Python downloader and /api/archive/* server endpoints remain for the Computer tab.',
+          'When background work on a tab has finished, the progress bar turns gray, the caption shows Jobs done instead of disappearing, and the action button changes to Rescan (Camera) or Download (Computer).',
+          'Camera scan progress resumes from missing or stale days instead of restarting from scratch after a page reload or container restart.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          'Stale app versions in the browser: dev server serves a self-destructing cleanup worker for /sw.js, /dev-sw.js, /registerSW.js and /service-worker.js and sends Cache-Control: no-store for HTML; dev module unregisters old service workers and clears Cache Storage; production registration checks for updates every minute/on visibility change and reloads on controller change.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.26.0',
     date: '2026-12-27',
