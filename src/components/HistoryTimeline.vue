@@ -858,6 +858,44 @@ async function refreshJobsStatus() {
   }
 }
 
+async function cancelActiveJob() {
+  const source = filterSource.value
+  const target = archiveTarget.value
+  if (!source || !['camera', 'computer', 'cloud'].includes(target))
+    return
+  const year = selectedYear.value
+  const endpoint = target === 'camera'
+    ? '/api/archive/camera/control'
+    : target === 'computer'
+      ? '/api/archive/computer/control'
+      : '/api/archive/cloud/control'
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, year, action: 'cancel' }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok)
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    if (source !== filterSource.value || year !== selectedYear.value || archiveTarget.value !== target)
+      return
+    if (target === 'camera')
+      cameraJob.value = null
+    else if (target === 'computer')
+      computerJob.value = null
+    else
+      cloudJob.value = null
+    calendarError.value = ''
+    void fetchCalendar()
+    void refreshJobsStatus()
+    void fetchEvents()
+  }
+  catch (e) {
+    calendarError.value = e instanceof Error ? e.message : 'Cancel failed'
+  }
+}
+
 async function startCloudUpload() {
   const source = filterSource.value
   if (!source || archiveTarget.value !== 'cloud')
@@ -1436,18 +1474,28 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <button
-          v-if="currentJobActive"
-          type="button"
-          class="relative top-[7px] h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border px-2.5 text-xs leading-none"
-          :class="jobToggleButtonClass"
-          :data-tooltip="currentJobPaused ? 'Continue' : 'Stop'"
-          @click="archiveTarget === 'computer' ? toggleComputerDownload() : archiveTarget === 'cloud' ? toggleCloudUpload() : toggleCameraListing()"
-        >
-          <span v-if="currentJobPaused" class="i-carbon-play-filled block text-xs" aria-hidden="true" />
-          <span v-else class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
-          {{ currentJobPaused ? 'Continue' : 'Stop' }}
-        </button>
+        <span v-if="currentJobActive" class="relative top-[7px] inline-flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            class="h-6 inline-flex shrink-0 cursor-pointer items-center gap-1.5 border px-2.5 text-xs leading-none"
+            :class="jobToggleButtonClass"
+            :data-tooltip="currentJobPaused ? 'Continue' : 'Stop'"
+            @click="archiveTarget === 'computer' ? toggleComputerDownload() : archiveTarget === 'cloud' ? toggleCloudUpload() : toggleCameraListing()"
+          >
+            <span v-if="currentJobPaused" class="i-carbon-play-filled block text-xs" aria-hidden="true" />
+            <span v-else class="block h-2.5 w-2.5 bg-current" aria-hidden="true" />
+            {{ currentJobPaused ? 'Continue' : 'Stop' }}
+          </button>
+          <button
+            type="button"
+            class="h-6 inline-flex shrink-0 cursor-pointer items-center gap-1 border border-gray-300 px-2.5 text-xs text-gray-500 leading-none dark:border-gray-600 hover:bg-gray-500/10 dark:text-gray-400"
+            data-tooltip="Cancel job"
+            @click="cancelActiveJob"
+          >
+            <span class="i-carbon-close block text-xs" aria-hidden="true" />
+            Cancel
+          </button>
+        </span>
         <button
           v-else-if="archiveTarget === 'camera' && (calendarLoaded || cameraJob)"
           type="button"

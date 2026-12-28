@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.6] - 2026-12-28
+
+### Added
+
+- **Cancel job button**: next to **Stop/Continue** on Camera, Computer and Cloud there is now a **Cancel** button. It cancels the active job on the server (kills the camera Python process, kills the Computer download/ffmpeg process group or aborts the WebDAV upload), removes the job state/dot and returns the tab to its idle action button (Rescan / Download / Upload). Already saved days, downloaded files and uploaded cloud records remain intact.
+
 ## [1.29.5] - 2026-12-28
 
 ### Fixed
@@ -687,6 +693,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.6]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.6
 [1.29.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.5
 [1.29.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.4
 [1.29.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.3

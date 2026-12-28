@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.5'
+export const APP_VERSION = '1.29.6'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.6',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Cancel job button: next to Stop/Continue on Camera, Computer and Cloud there is now a Cancel button. It cancels the active job on the server (kills the camera Python process, kills the Computer download/ffmpeg process group or aborts the WebDAV upload), removes the job state/dot and returns the tab to its idle action button (Rescan / Download / Upload). Already saved days, downloaded files and uploaded cloud records remain intact.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.5',
     date: '2026-12-28',

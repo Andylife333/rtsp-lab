@@ -2785,6 +2785,25 @@ function controlCameraListJob(rawSource, rawYear, action, rawToday) {
     throw new RelayError(400, 'Select a stream first')
   if (!Number.isInteger(year) || year < 2000 || year > 2100)
     throw new RelayError(400, 'Invalid year')
+  if (action === 'cancel') {
+    const key = cameraJobKey(source, year)
+    const job = cameraListJobs.get(key)
+    if (!job)
+      return null
+    if (job.timer) {
+      clearTimeout(job.timer)
+      job.timer = null
+    }
+    if (job.proc) {
+      try {
+        job.proc.kill('SIGKILL')
+      }
+      catch {}
+      job.proc = null
+    }
+    cameraListJobs.delete(key)
+    return null
+  }
   if (action === 'rescan') {
     const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
       ? rawToday
@@ -3164,9 +3183,25 @@ function controlComputerDownloadJob(rawSource, rawYear, action, rawToday) {
     throw new RelayError(400, 'Select a stream first')
   if (!Number.isInteger(year) || year < 2000 || year > 2100)
     throw new RelayError(400, 'Invalid year')
-  if (action !== 'start' && action !== 'pause' && action !== 'resume')
+  if (!['start', 'pause', 'resume', 'cancel'].includes(action))
     throw new RelayError(400, 'Invalid action')
   const key = cameraJobKey(source, year)
+  if (action === 'cancel') {
+    const job = computerDownloadJobs.get(key)
+    if (!job)
+      return null
+    if (job.timer) {
+      clearTimeout(job.timer)
+      job.timer = null
+    }
+    if (job.proc) {
+      signalComputerProcess(job.proc, 'SIGKILL')
+      job.proc = null
+    }
+    job.finishedAt = Date.now()
+    computerDownloadJobs.delete(key)
+    return null
+  }
   if (action === 'start') {
     const streams = readStoredConfig()?.streams || []
     const streamIndex = streams.findIndex(stream => stream.source === source)
@@ -3865,9 +3900,20 @@ function controlCloudUploadJob(rawSource, rawYear, action, rawToday) {
     throw new RelayError(400, 'Select a stream first')
   if (!Number.isInteger(year) || year < 2000 || year > 2100)
     throw new RelayError(400, 'Invalid year')
-  if (action !== 'start' && action !== 'pause' && action !== 'resume')
+  if (!['start', 'pause', 'resume', 'cancel'].includes(action))
     throw new RelayError(400, 'Invalid action')
   const key = cameraJobKey(source, year)
+  if (action === 'cancel') {
+    const job = cloudUploadJobs.get(key)
+    if (!job)
+      return null
+    if (job.abortController)
+      job.abortController.abort()
+    job.finishedAt = Date.now()
+    job.files = []
+    cloudUploadJobs.delete(key)
+    return null
+  }
   if (action === 'start') {
     const streams = readStoredConfig()?.streams || []
     const streamIndex = streams.findIndex(stream => stream.source === source)
