@@ -102,6 +102,19 @@ interface CalendarCacheEntry {
 }
 
 const CALENDAR_CACHE_KEY = 'rtsp-lab-calendar-cache-v1'
+const ARCHIVE_TARGET_STORAGE_KEY = 'rtsp-lab-archive-target'
+
+function readStoredArchiveTarget(): 'camera' | 'computer' | 'cloud' {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const value = localStorage.getItem(ARCHIVE_TARGET_STORAGE_KEY)
+      if (value === 'camera' || value === 'computer' || value === 'cloud')
+        return value
+    }
+    catch {}
+  }
+  return 'camera'
+}
 
 const CAL_CELL = 8
 const CAL_GAP = 2
@@ -127,7 +140,7 @@ const selectedDateKey = ref(todayKey.value)
 const yearMenuOpen = ref(false)
 const streamMenuOpen = ref(false)
 const filterKey = ref('')
-const archiveTarget = ref<typeof ARCHIVE_TARGETS[number]['value']>('camera')
+const archiveTarget = ref<typeof ARCHIVE_TARGETS[number]['value']>(readStoredArchiveTarget())
 const webdavEndpoint = computed(() => store.data.endpoints.find(endpoint => endpoint.type === 'webdav'))
 const cloudEnabled = computed(() => Boolean(webdavEndpoint.value?.enabled && webdavEndpoint.value.url.trim()))
 const archiveTargets = computed(() => ARCHIVE_TARGETS.map(target => ({
@@ -682,7 +695,8 @@ function onDocumentClick(event: MouseEvent) {
 async function fetchCalendar() {
   const source = filterSource.value
   const year = selectedYear.value
-  const requestKey = calendarCacheKey(source, year, archiveTarget.value)
+  const requestTarget = archiveTarget.value
+  const requestKey = calendarCacheKey(source, year, requestTarget)
   if (calendarFetchInFlight.has(requestKey))
     return
   calendarFetchInFlight.add(requestKey)
@@ -699,7 +713,7 @@ async function fetchCalendar() {
         from,
         to,
         tzOffset,
-        target: archiveTarget.value,
+        target: requestTarget,
       }),
     })
     if (!res.ok)
@@ -707,15 +721,21 @@ async function fetchCalendar() {
     const data = await res.json()
     if (my !== calendarRequest)
       return
-    const nextJob = data?.cameraJob || null
-    if (JSON.stringify(nextJob) !== JSON.stringify(cameraJob.value))
-      cameraJob.value = nextJob
-    const nextDownloadJob = data?.downloadJob || null
-    if (JSON.stringify(nextDownloadJob) !== JSON.stringify(computerJob.value))
-      computerJob.value = nextDownloadJob
-    const nextUploadJob = data?.uploadJob || null
-    if (JSON.stringify(nextUploadJob) !== JSON.stringify(cloudJob.value))
-      cloudJob.value = nextUploadJob
+    if (requestTarget === 'camera') {
+      const nextJob = data?.cameraJob || null
+      if (JSON.stringify(nextJob) !== JSON.stringify(cameraJob.value))
+        cameraJob.value = nextJob
+    }
+    else if (requestTarget === 'computer') {
+      const nextDownloadJob = data?.downloadJob || null
+      if (JSON.stringify(nextDownloadJob) !== JSON.stringify(computerJob.value))
+        computerJob.value = nextDownloadJob
+    }
+    else if (requestTarget === 'cloud') {
+      const nextUploadJob = data?.uploadJob || null
+      if (JSON.stringify(nextUploadJob) !== JSON.stringify(cloudJob.value))
+        cloudJob.value = nextUploadJob
+    }
     const map: Record<string, CalendarDay> = {}
     for (const day of data?.days || []) {
       if (day?.date)
@@ -1128,6 +1148,12 @@ watch([filterSource, selectedYear], () => {
 })
 
 watch(archiveTarget, () => {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(ARCHIVE_TARGET_STORAGE_KEY, archiveTarget.value)
+    }
+    catch {}
+  }
   calendarHover.value = null
   calendarError.value = ''
   applyCalendarCache(calendarCacheKey(filterSource.value, selectedYear.value, archiveTarget.value))

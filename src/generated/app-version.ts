@@ -12,9 +12,22 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.4'
+export const APP_VERSION = '1.29.5'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.5',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Job continuation after page reload (F5): the active calendar tab (Camera / Computer / Cloud) is persisted in localStorage so reloading stays on the same tab, and /api/calendar responses now update only the job state of the requested tab instead of clearing the other tabs\' running/paused jobs. After F5 the background job indicator dot, progress bar and Stop/Continue state are restored from the server.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.4',
     date: '2026-12-28',

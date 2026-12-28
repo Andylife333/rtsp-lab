@@ -4,6 +4,12 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.5] - 2026-12-28
+
+### Fixed
+
+- **Job continuation after page reload (F5)**: the active calendar tab (`Camera` / `Computer` / `Cloud`) is persisted in `localStorage` so reloading stays on the same tab, and `/api/calendar` responses now update only the job state of the requested tab instead of clearing the other tabs' running/paused jobs. After F5 the background job indicator dot, progress bar and Stop/Continue state are restored from the server.
+
 ## [1.29.4] - 2026-12-28
 
 ### Changed
@@ -681,6 +687,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.5
 [1.29.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.4
 [1.29.3]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.3
 [1.29.2]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.2
