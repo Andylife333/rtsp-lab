@@ -4,6 +4,18 @@ All notable changes to the **rtsp-lab** project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The project grew out of the [Vitesse](https://github.com/antfu-collective/vitesse) template (Vue 3 + Vite).
 
+## [1.29.7] - 2026-12-28
+
+### Changed
+
+- **Cloud upload counts only video files**: the progress counter now shows recordings (`video.mp4`) instead of all files, e.g. `2026-12-23 · 3/26 · uploading`; `meta.json` and `thumb.jpg` are still uploaded with each recording but are not counted.
+- **Single background process per resource**: only one camera archive process (Camera scan or Computer download) may be active at a time, and only one Cloud/WebDAV upload job globally. Attempting to start a second one returns HTTP 409 with a clear message (`Another camera process is already running — stop or cancel it first` / `Another WebDAV upload is already running — stop or cancel it first`). Camera and WebDAV processes can still run in parallel with each other.
+- Calendar/action errors are shown directly (without the misleading `Failed to load calendar:` prefix for control actions).
+
+### Fixed
+
+- **WebDAV upload hang**: WebDAV requests now have a 120-second socket inactivity timeout; a stalled connection is aborted, retried with backoff, and if it still fails the upload stops with an error naming the affected file instead of hanging forever.
+
 ## [1.29.6] - 2026-12-28
 
 ### Added
@@ -693,6 +705,7 @@ First public release.
 - **Interface** — dark theme, top menu centered (Main | Editor | Config | Options), PWA, ▶︎ favicon.
 - **Code quality** — ESLint, TypeScript (`vue-tsc`), Vitest.
 
+[1.29.7]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.7
 [1.29.6]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.6
 [1.29.5]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.5
 [1.29.4]: https://github.com/Andylife333/rtsp-lab/releases/tag/v1.29.4

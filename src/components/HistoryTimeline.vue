@@ -762,7 +762,7 @@ async function fetchCalendar() {
     if (my !== calendarRequest)
       return
     calendarLoaded.value = Object.keys(calendarDays.value).length > 0
-    calendarError.value = e instanceof Error ? e.message : 'Request failed'
+    calendarError.value = `Failed to load calendar: ${e instanceof Error ? e.message : 'Request failed'}`
   }
   finally {
     calendarFetchInFlight.delete(requestKey)
@@ -1390,7 +1390,7 @@ onBeforeUnmount(() => {
       </div>
 
       <p v-if="calendarError" class="mt-2 text-red-600 dark:text-red-400">
-        Failed to load calendar: {{ calendarError }}
+        {{ calendarError }}
       </p>
 
       <div ref="calendarWrapEl" class="mt-3 overflow-x-auto pb-1">

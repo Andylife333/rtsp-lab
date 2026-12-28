@@ -12,9 +12,30 @@ export interface ChangelogRelease {
   sections: ChangelogSection[]
 }
 
-export const APP_VERSION = '1.29.6'
+export const APP_VERSION = '1.29.7'
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '1.29.7',
+    date: '2026-12-28',
+    summary: '',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Cloud upload counts only video files: the progress counter now shows recordings (video.mp4) instead of all files, e.g. 2026-12-23 · 3/26 · uploading; meta.json and thumb.jpg are still uploaded with each recording but are not counted.',
+          'Single background process per resource: only one camera archive process (Camera scan or Computer download) may be active at a time, and only one Cloud/WebDAV upload job globally. Attempting to start a second one returns HTTP 409 with a clear message (Another camera process is already running — stop or cancel it first / Another WebDAV upload is already running — stop or cancel it first). Camera and WebDAV processes can still run in parallel with each other.',
+          'Calendar/action errors are shown directly (without the misleading Failed to load calendar: prefix for control actions).',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          'WebDAV upload hang: WebDAV requests now have a 120-second socket inactivity timeout; a stalled connection is aborted, retried with backoff, and if it still fails the upload stops with an error naming the affected file instead of hanging forever.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.29.6',
     date: '2026-12-28',

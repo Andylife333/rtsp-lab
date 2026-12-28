@@ -2686,6 +2686,18 @@ function continueCameraScanJob(job) {
   finishCameraScanJob(job)
 }
 
+function activeCameraArchiveJob() {
+  for (const job of cameraListJobs.values()) {
+    if (job.status === 'running' || job.status === 'paused')
+      return job
+  }
+  for (const job of computerDownloadJobs.values()) {
+    if (job.status === 'running' || job.status === 'paused')
+      return job
+  }
+  return null
+}
+
 function ensureCameraScanJob(rawSource, year, startKey, endKey, todayKey, forceAll = false) {
   const source = typeof rawSource === 'string' ? rawSource.trim() : ''
   if (!source)
@@ -2698,6 +2710,8 @@ function ensureCameraScanJob(rawSource, year, startKey, endKey, todayKey, forceA
   const existing = cameraListJobs.get(key)
   if (existing && (existing.status === 'running' || existing.status === 'paused'))
     return existing
+  if (activeCameraArchiveJob())
+    throw new RelayError(409, 'Another camera process is already running — stop or cancel it first')
   if (cameraListJobs.size >= 50) {
     for (const [jobKey, oldJob] of cameraListJobs) {
       if (oldJob.finishedAt && Date.now() - oldJob.finishedAt > 10 * 60 * 1000)
@@ -3210,6 +3224,8 @@ function controlComputerDownloadJob(rawSource, rawYear, action, rawToday) {
     const existing = computerDownloadJobs.get(key)
     if (existing && (existing.status === 'running' || existing.status === 'paused'))
       return publicComputerDownloadJob(existing)
+    if (activeCameraArchiveJob())
+      throw new RelayError(409, 'Another camera process is already running — stop or cancel it first')
     const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
       ? rawToday
       : formatUtcDateKey(new Date())
@@ -3451,6 +3467,9 @@ function webdavRawRequestOnce(urlString, { method = 'GET', headers = {}, bodyPat
       return
     }
     req.on('error', err => finish(reject, err))
+    req.setTimeout(120_000, () => {
+      req.destroy(new Error('WebDAV request timed out'))
+    })
     if (signal)
       signal.addEventListener('abort', abortHandler, { once: true })
     if (bodyPath) {
@@ -3546,6 +3565,7 @@ async function listLocalArchiveCloudFiles(source, dateKey) {
   const dayDir = path.join(RECORDINGS_DIR, camera.folder, dateKey)
   const entries = await readdir(dayDir, { withFileTypes: true }).catch(() => [])
   const files = []
+  let videoCount = 0
   for (const recEntry of entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
     const recDir = path.join(dayDir, recEntry.name)
     let videoInfo
@@ -3557,6 +3577,7 @@ async function listLocalArchiveCloudFiles(source, dateKey) {
     }
     if (!videoInfo.isFile() || videoInfo.size <= 0)
       continue
+    videoCount++
     for (const fileName of ['meta.json', 'thumb.jpg', 'video.mp4']) {
       const filePath = path.join(recDir, fileName)
       let info
@@ -3575,10 +3596,12 @@ async function listLocalArchiveCloudFiles(source, dateKey) {
         filePath,
         relativePath: `recordings/${camera.folder}/${dateKey}/${recEntry.name}/${fileName}`,
         sizeBytes: info.size,
+        videoIndex: videoCount,
+        isVideo: fileName === 'video.mp4',
       })
     }
   }
-  return { camera, files }
+  return { camera, files, videoCount }
 }
 
 function upsertCloudFileRecord(source, file) {
@@ -3797,7 +3820,7 @@ async function startCloudUploadDay(job, dateKey) {
   if (job.finishedAt || job.activeDate !== dateKey)
     return
   job.files = listing.files
-  job.dayTotal = listing.files.length
+  job.dayTotal = listing.videoCount
   job.fileIndex = 0
   job.dayIndex = 0
   job.dayProcessed = 0
@@ -3821,7 +3844,7 @@ async function processNextCloudFile(job) {
   }
   const file = job.files[job.fileIndex]
   job.fileBusy = true
-  job.dayIndex = job.fileIndex + 1
+  job.dayIndex = file.videoIndex || job.dayIndex || 1
   job.phase = 'uploading'
   job.updatedAt = Date.now()
   updateCloudUploadPercent(job)
@@ -3849,7 +3872,8 @@ async function processNextCloudFile(job) {
     job.fileBusy = false
     job.abortController = null
     job.fileIndex++
-    job.dayProcessed++
+    if (file.isVideo)
+      job.dayProcessed++
     job.updatedAt = Date.now()
     if (job.fileIndex >= job.files.length) {
       completeCloudUploadDay(job)
@@ -3864,7 +3888,8 @@ async function processNextCloudFile(job) {
     }
     if (controller.signal.aborted || job.status === 'paused' || err?.name === 'AbortError')
       return
-    failCloudUploadJob(job, err instanceof RelayError ? err.message : (err?.message || 'Upload failed'))
+    const message = err instanceof RelayError ? err.message : (err?.message || 'Upload failed')
+    failCloudUploadJob(job, `${file.relativePath}: ${message}`)
   }
 }
 
@@ -3923,6 +3948,10 @@ function controlCloudUploadJob(rawSource, rawYear, action, rawToday) {
     const existing = cloudUploadJobs.get(key)
     if (existing && (existing.status === 'running' || existing.status === 'paused'))
       return publicCloudUploadJob(existing)
+    for (const [jobKey, other] of cloudUploadJobs) {
+      if (jobKey !== key && (other.status === 'running' || other.status === 'paused'))
+        throw new RelayError(409, 'Another WebDAV upload is already running — stop or cancel it first')
+    }
     const today = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
       ? rawToday
       : formatUtcDateKey(new Date())
